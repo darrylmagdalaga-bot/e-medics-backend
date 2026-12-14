@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { z } from 'zod';
 import { useFieldArray, useWatch } from 'react-hook-form';
-import { Truck, Search, Plus, Trash2, Calendar, FileText, Package } from 'lucide-react';
+import { Truck, Search, Plus, Trash2, Calendar, FileText, Package, CheckCircle2, Clock, ArrowRight, ArrowLeft, Tag, AlertTriangle, ShieldCheck, RotateCcw } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { EntityPage } from '../../../../components/framework/EntityPage';
 import { EntityConfig } from '../../../../components/framework/types';
@@ -11,7 +11,7 @@ import { SearchableSelect } from '../../../../components/forms/SearchableSelect'
 import { DatePickerField } from '../../../../components/forms/DatePickerField';
 import { Section } from '../../../../components/layout/Section';
 import { Column } from '../../../../components/tables/EnterpriseTable';
-import { API_URL } from '../../../../app/api-config';
+import { API_URL, getActiveUserId } from '../../../../app/api-config';
 
 // 1. Zod Schemas
 const DeliveryReceiptItemSchema = z.object({
@@ -19,15 +19,22 @@ const DeliveryReceiptItemSchema = z.object({
   medicineId: z.string().min(1, "Medicine is required"),
   batchNumber: z.string().nullish(),
   expiryDate: z.string().nullish(),
-  unitCost: z.coerce.number().min(0.01, "Cost must be > 0"),
+  unitCost: z.preprocess((v) => (v === "" || v === null || v === undefined ? 0 : v), z.coerce.number().min(0, "Cost cannot be negative")).default(0),
   quantityReceived: z.coerce.number().min(1, "Qty must be > 0"),
-}).superRefine((data, ctx) => {
-  // We can't synchronously validate complex DB rules here without access to the medicines array,
-  // so we'll do basic checks and rely on UI warnings / backend.
+  purchasingUnitId: z.any().nullish(),
+  unitConversionFactor: z.coerce.number().optional(),
+  procurementPriceId: z.any().nullish(),
+  originalUnitCost: z.any().nullish(),
+  priceSource: z.string().nullish(),
+  priceState: z.string().nullish(),
+  priceEffectiveFrom: z.string().nullish(),
+  priceProcurementRef: z.string().nullish(),
+  isPriceOverride: z.boolean().optional(),
+  priceOverrideReason: z.string().nullish(),
 });
 
 const DeliveryReceiptSchema = z.object({
-  id: z.string().nullish(),
+  id: z.string().optional(),
   referenceNumber: z.string().nullish(),
   supplierId: z.string().min(1, "Supplier is required"),
   purchaseOrderNumber: z.string().nullish(),
@@ -36,6 +43,31 @@ const DeliveryReceiptSchema = z.object({
   status: z.enum(['Draft', 'Received', 'Void']).default('Draft'),
   remarks: z.string().nullish(),
   items: z.array(DeliveryReceiptItemSchema).min(1, "At least one item is required")
+}).superRefine((data, ctx) => {
+  data.items.forEach((item, idx) => {
+    if (item.isPriceOverride) {
+      if (!item.unitCost || Number(item.unitCost) <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Override Unit Cost must be > 0",
+          path: ['items', idx, 'unitCost']
+        });
+      }
+      if (!item.priceOverrideReason || !String(item.priceOverrideReason).trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Override Reason is required",
+          path: ['items', idx, 'priceOverrideReason']
+        });
+      }
+    } else if (data.status === 'Received' && item.priceSource !== 'APPROVED_PROCUREMENT') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Missing approved procurement price. Save as Draft or use Override Price.",
+        path: ['items', idx, 'unitCost']
+      });
+    }
+  });
 });
 
 type DeliveryReceiptFormData = z.infer<typeof DeliveryReceiptSchema>;
@@ -51,14 +83,77 @@ const columns: Column<DeliveryReceiptFormData>[] = [
 ];
 
 // Helper component for Line Items with full Desktop, Tablet, and Mobile responsiveness
-function LineItemsForm({ control, register, errors, setValue }: any) {
+function LineItemsForm({ control, register, errors, setValue, supplierId, deliveryDate, procurementReference }: any) {
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
   const items = useWatch({ control, name: 'items' });
+  const [resolvingRow, setResolvingRow] = useState<Record<number, boolean>>({});
 
   const { data: medicines = [] } = useQuery({
-    queryKey: ['warehouse-medicines'],
-    queryFn: () => fetch(`${API_URL}/api/warehouse/medicines`).then(res => res.json())
+    queryKey: ['warehouse-medicines-active'],
+    queryFn: () => fetch(`${API_URL}/api/warehouse/medicines?activeOnly=true`, {
+      headers: { 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+    }).then(res => res.json())
   });
+
+  const resolvePriceForRow = async (index: number, medId: string, resetOverride = false) => {
+    if (!medId) return;
+    setResolvingRow(prev => ({ ...prev, [index]: true }));
+    try {
+      const params = new URLSearchParams({ medicineId: String(medId) });
+      if (supplierId) params.set('supplierId', String(supplierId));
+      if (procurementReference) params.set('procurementReference', String(procurementReference));
+      if (deliveryDate) params.set('effectiveDate', String(deliveryDate).slice(0, 10));
+
+      const res = await fetch(`${API_URL}/api/warehouse/procurement-prices/applicable?${params.toString()}`, {
+        headers: { 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+      });
+      const data = await res.json();
+
+      if (data?.found) {
+        setValue(`items.${index}.unitCost`, Number(data.NormalizedBaseUnitCost), { shouldValidate: true, shouldDirty: true });
+        setValue(`items.${index}.originalUnitCost`, Number(data.NormalizedBaseUnitCost), { shouldDirty: true });
+        setValue(`items.${index}.procurementPriceId`, data.ProcurementPriceID, { shouldDirty: true });
+        setValue(`items.${index}.purchasingUnitId`, data.UnitID, { shouldDirty: true });
+        setValue(`items.${index}.unitConversionFactor`, Number(data.UnitConversionFactor || 1), { shouldDirty: true });
+        setValue(`items.${index}.priceSource`, 'APPROVED_PROCUREMENT', { shouldDirty: true });
+        setValue(`items.${index}.priceState`, 'ACTIVE', { shouldDirty: true });
+        setValue(`items.${index}.priceEffectiveFrom`, data.EffectiveFrom || '', { shouldDirty: true });
+        setValue(`items.${index}.priceProcurementRef`, data.ProcurementReference || '', { shouldDirty: true });
+        if (resetOverride) {
+          setValue(`items.${index}.isPriceOverride`, false, { shouldValidate: true, shouldDirty: true });
+          setValue(`items.${index}.priceOverrideReason`, '', { shouldDirty: true });
+        }
+      } else {
+        setValue(`items.${index}.procurementPriceId`, null, { shouldDirty: true });
+        setValue(`items.${index}.originalUnitCost`, null, { shouldDirty: true });
+        setValue(`items.${index}.priceSource`, 'UNSPECIFIED', { shouldDirty: true });
+        setValue(`items.${index}.priceState`, data?.priceState || 'MISSING', { shouldDirty: true });
+        setValue(`items.${index}.priceEffectiveFrom`, '', { shouldDirty: true });
+        setValue(`items.${index}.priceProcurementRef`, '', { shouldDirty: true });
+        if (resetOverride || !items?.[index]?.isPriceOverride) {
+          setValue(`items.${index}.unitCost`, 0, { shouldValidate: true, shouldDirty: true });
+        }
+        if (resetOverride) {
+          setValue(`items.${index}.isPriceOverride`, false, { shouldValidate: true, shouldDirty: true });
+          setValue(`items.${index}.priceOverrideReason`, '', { shouldDirty: true });
+        }
+      }
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setResolvingRow(prev => ({ ...prev, [index]: false }));
+    }
+  };
+
+  // Re-evaluate non-overridden rows if Supplier, Delivery Date, or Control Ref changes
+  useEffect(() => {
+    if (!Array.isArray(items)) return;
+    items.forEach((it: any, idx: number) => {
+      if (it?.medicineId && !it?.isPriceOverride) {
+        resolvePriceForRow(idx, String(it.medicineId), false);
+      }
+    });
+  }, [supplierId, deliveryDate, procurementReference]);
 
   const medicineOptions = useMemo(() => {
     return medicines.map((m: any) => ({
@@ -121,7 +216,7 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
         {fields.length > 0 && (
           <div className="grid grid-cols-12 gap-3 px-3 py-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider bg-muted/40 rounded-lg border border-border">
             <div className="col-span-4">Medicine</div>
-            <div className="col-span-2">Unit Cost (₱)</div>
+            <div className="col-span-2">Unit Cost (Opt.)</div>
             <div className="col-span-1">Qty</div>
             <div className="col-span-2">Batch No.</div>
             <div className="col-span-2">Expiry Date</div>
@@ -130,24 +225,32 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
         )}
 
         {fields.map((field, index) => {
-          const currentMedId = items?.[index]?.medicineId;
+          const rowItem = items?.[index] || {};
+          const currentMedId = rowItem.medicineId;
           const medInfo = getMedicineInfo(currentMedId);
           const needsBatch = medInfo?.trackBatchNumbers;
           const needsExpiry = medInfo?.trackExpirationDates;
-          const rowQty = Number(items?.[index]?.quantityReceived) || 0;
-          const rowCost = Number(items?.[index]?.unitCost) || 0;
+          const rowQty = Number(rowItem.quantityReceived) || 0;
+          const rowCost = Number(rowItem.unitCost) || 0;
           const rowSubtotal = rowQty * rowCost;
+          const isApprovedAuto = rowItem.priceSource === 'APPROVED_PROCUREMENT' && !rowItem.isPriceOverride;
+          const isOverride = Boolean(rowItem.isPriceOverride);
+          const isMissingPrice = Boolean(currentMedId) && !isApprovedAuto && !isOverride;
 
           return (
             <div 
               key={field.id} 
-              className="grid grid-cols-12 gap-3 p-3 items-start border border-border rounded-xl bg-card hover:border-primary/40 transition-colors relative group"
+              className="p-3 border border-border rounded-xl bg-card hover:border-primary/40 transition-colors relative group space-y-2"
             >
+            <div className="grid grid-cols-12 gap-3 items-start">
               {/* Medicine */}
               <div className="col-span-4">
                 <SearchableSelect 
-                  value={items?.[index]?.medicineId}
-                  onChange={(val) => setValue(`items.${index}.medicineId`, val, { shouldValidate: true, shouldDirty: true })}
+                  value={rowItem.medicineId}
+                  onChange={(val) => {
+                    setValue(`items.${index}.medicineId`, val, { shouldValidate: true, shouldDirty: true });
+                    resolvePriceForRow(index, val, true);
+                  }}
                   options={medicineOptions}
                   placeholder="Select Medicine..."
                   searchPlaceholder="Type keyword (e.g. Paracetamol, 500mg)..."
@@ -155,15 +258,17 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
                 />
               </div>
 
-              {/* Unit Cost */}
-              <div className="col-span-2">
+              {/* Unit Cost (Auto-filled or Controlled Override) */}
+              <div className="col-span-2 space-y-1">
                 <TextInput 
                   type="number" 
                   step="0.01" 
                   min="0"
                   inputMode="decimal"
                   placeholder="0.00"
-                  value={items?.[index]?.unitCost ?? ''}
+                  disabled={!isOverride && isApprovedAuto}
+                  readOnly={!isOverride}
+                  value={rowItem.unitCost ?? ''}
                   onChange={(e) => setValue(`items.${index}.unitCost`, e.target.value, { shouldValidate: true, shouldDirty: true })}
                   error={errors.items?.[index]?.unitCost?.message as string} 
                 />
@@ -223,6 +328,82 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
                 )}
               </div>
             </div>
+
+            {/* Automated Procurement Price Status & Controlled Override Bar */}
+            {currentMedId && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  {resolvingRow[index] ? (
+                    <span className="text-muted-foreground font-medium">Checking approved procurement price...</span>
+                  ) : isApprovedAuto ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00C99A]/15 text-[#009973] dark:text-[#00C99A] border border-[#00C99A]/30 font-bold text-[11px]">
+                        <CheckCircle2 className="w-3 h-3" /> Auto-filled • Approved Procurement
+                      </span>
+                      {rowItem.priceEffectiveFrom && (
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          Eff: {rowItem.priceEffectiveFrom}
+                        </span>
+                      )}
+                      {rowItem.priceProcurementRef && (
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          • Ref: {rowItem.priceProcurementRef}
+                        </span>
+                      )}
+                    </>
+                  ) : isOverride ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5A623]/15 text-amber-700 dark:text-[#F5A623] border border-[#F5A623]/30 font-bold text-[11px]">
+                        <Tag className="w-3 h-3" /> Manual Price Override
+                        {rowItem.originalUnitCost ? ` (Approved: ₱${Number(rowItem.originalUnitCost).toFixed(2)})` : ''}
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Mandatory Override Reason (e.g. Emergency bidding revision) *"
+                        value={rowItem.priceOverrideReason || ''}
+                        onChange={(e) => setValue(`items.${index}.priceOverrideReason`, e.target.value, { shouldValidate: true, shouldDirty: true })}
+                        className="h-7 px-2.5 rounded-lg border border-amber-500/40 bg-background text-xs text-foreground min-w-[260px]"
+                      />
+                      {errors.items?.[index]?.priceOverrideReason?.message && (
+                        <span className="text-[11px] font-semibold text-destructive">
+                          {errors.items[index].priceOverrideReason.message}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-[#F5A623] border border-amber-500/30 font-semibold text-[11px]">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      {rowItem.priceState === 'PENDING_APPROVAL'
+                        ? 'Procurement price is pending Administrator approval.'
+                        : rowItem.priceState === 'EXPIRED'
+                          ? 'Previous procurement price expired for this delivery date.'
+                          : 'No approved procurement price is available for this medicine and unit.'}
+                    </span>
+                  )}
+                </div>
+
+                {!isOverride ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValue(`items.${index}.isPriceOverride`, true, { shouldValidate: true, shouldDirty: true });
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-border hover:bg-muted text-[11px] font-bold text-primary transition-colors cursor-pointer"
+                  >
+                    Override Unit Cost
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => resolvePriceForRow(index, String(currentMedId), true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset to Auto Price
+                  </button>
+                )}
+              </div>
+            )}
+            </div>
           );
         })}
       </div>
@@ -278,7 +459,10 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
                 <SearchableSelect 
                   label="Medicine *" 
                   value={items?.[index]?.medicineId}
-                  onChange={(val) => setValue(`items.${index}.medicineId`, val, { shouldValidate: true, shouldDirty: true })}
+                  onChange={(val) => {
+                    setValue(`items.${index}.medicineId`, val, { shouldValidate: true, shouldDirty: true });
+                    resolvePriceForRow(index, val, true);
+                  }}
                   options={medicineOptions}
                   placeholder="Select Medicine..."
                   searchPlaceholder="Type keyword (e.g. Paracetamol, 500mg)..."
@@ -286,21 +470,82 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
                 />
               </div>
 
+              {/* Automated Procurement Price Status Card (Mobile) */}
+              {currentMedId && (
+                <div className="p-2.5 rounded-xl border border-border/70 bg-muted/20 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    {resolvingRow[index] ? (
+                      <span className="text-muted-foreground">Resolving approved price...</span>
+                    ) : items?.[index]?.priceSource === 'APPROVED_PROCUREMENT' && !items?.[index]?.isPriceOverride ? (
+                      <span className="inline-flex items-center gap-1 text-[#009973] dark:text-[#00C99A] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Auto: ₱{Number(items?.[index]?.unitCost || 0).toFixed(2)}
+                      </span>
+                    ) : items?.[index]?.isPriceOverride ? (
+                      <span className="inline-flex items-center gap-1 text-amber-700 dark:text-[#F5A623] font-bold">
+                        <Tag className="w-3.5 h-3.5 shrink-0" /> Manual Override
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-amber-700 dark:text-[#F5A623] font-semibold">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> No approved price
+                      </span>
+                    )}
+
+                    {!items?.[index]?.isPriceOverride ? (
+                      <button
+                        type="button"
+                        onClick={() => setValue(`items.${index}.isPriceOverride`, true, { shouldValidate: true, shouldDirty: true })}
+                        className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-[11px]"
+                      >
+                        Override
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => resolvePriceForRow(index, String(currentMedId), true)}
+                        className="px-2.5 py-1 rounded-lg border border-border text-muted-foreground font-semibold text-[11px]"
+                      >
+                        Reset Auto
+                      </button>
+                    )}
+                  </div>
+
+                  {items?.[index]?.isPriceOverride && (
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Mandatory Override Reason *"
+                        value={items?.[index]?.priceOverrideReason || ''}
+                        onChange={(e) => setValue(`items.${index}.priceOverrideReason`, e.target.value, { shouldValidate: true, shouldDirty: true })}
+                        className="w-full h-9 px-2.5 rounded-lg border border-amber-500/40 bg-background text-xs text-foreground"
+                      />
+                      {errors.items?.[index]?.priceOverrideReason?.message && (
+                        <p className="text-[11px] font-medium text-destructive mt-1">
+                          {errors.items[index].priceOverrideReason.message}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Cost & Quantity Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TextInput 
-                  label="Unit Cost (₱) *" 
+                  label={items?.[index]?.isPriceOverride ? "Override Unit Cost (₱) *" : "Approved Unit Cost (₱)"} 
                   type="number" 
                   step="0.01" 
                   min="0"
                   inputMode="decimal"
                   placeholder="0.00"
+                  disabled={!items?.[index]?.isPriceOverride && items?.[index]?.priceSource === 'APPROVED_PROCUREMENT'}
+                  readOnly={!items?.[index]?.isPriceOverride}
                   value={items?.[index]?.unitCost ?? ''}
                   onChange={(e) => setValue(`items.${index}.unitCost`, e.target.value, { shouldValidate: true, shouldDirty: true })}
                   error={errors.items?.[index]?.unitCost?.message as string} 
                 />
                 <TextInput 
-                  label="Quantity Received *" 
+                  label={medInfo?.unitName ? `Quantity (${medInfo.unitName}) *` : "Quantity Received *"} 
                   type="number" 
                   min="1"
                   inputMode="numeric"
@@ -364,8 +609,12 @@ function LineItemsForm({ control, register, errors, setValue }: any) {
 
 function DeliveryReceiptFormContent({ methods, suppliers }: { methods: any; suppliers: any[] }) {
   const { register, control, formState: { errors }, setValue, watch } = methods;
-  const status = watch('status');
+  const status = watch('status') || 'Draft';
   const deliveryDate = watch('deliveryDate');
+  const supplierId = watch('supplierId');
+  const items = useWatch({ control, name: 'items' }) || [];
+  const [mobileStep, setMobileStep] = useState<'header' | 'items'>('header');
+  const isAlreadyPosted = methods.formState?.defaultValues?.status === 'Received';
 
   // Auto-default deliveryDate and status when creating receipt
   useEffect(() => {
@@ -373,29 +622,74 @@ function DeliveryReceiptFormContent({ methods, suppliers }: { methods: any; supp
       const today = new Date().toISOString().split('T')[0];
       setValue('deliveryDate', today, { shouldValidate: true, shouldDirty: true });
     }
-    if (!status) {
-      setValue('status', 'Draft', { shouldValidate: false });
+    if (!watch('status')) {
+      setValue('status', 'Draft', { shouldValidate: true, shouldDirty: true });
     }
-  }, [deliveryDate, status, setValue]);
+  }, [deliveryDate, setValue, watch]);
+
+  const supplierOptions = useMemo(
+    () =>
+      suppliers.map((s: any) => ({
+        value: String(s.id),
+        label: s.supplierName,
+        subtitle: s.contactPerson ? `Contact: ${s.contactPerson}` : undefined,
+      })),
+    [suppliers]
+  );
+
+  const hasHeaderErrors = Boolean(errors.supplierId || errors.deliveryDate || errors.status);
+  const hasItemErrors = Boolean(errors.items);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5 sm:space-y-5">
+      {/* Compact Status Banner */}
       {status === 'Received' ? (
-        <div className="p-3.5 sm:p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm font-medium flex items-center gap-2">
-          <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-          <span>This document has been <strong>Received</strong> and posted to inventory. Line items are locked.</span>
+        <div className="px-3 py-2 sm:p-3.5 bg-[#00C99A]/10 border border-[#00C99A]/30 rounded-xl text-[#00C99A] text-xs font-medium flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>
+            <strong>Received (Post to Inventory):</strong> Stock will be posted to Warehouse batches &amp; FEFO inventory.
+          </span>
         </div>
       ) : (
-        <div className="p-3.5 sm:p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-700 dark:text-amber-300 text-xs sm:text-sm font-medium">
-          <strong>Draft Mode (Not Yet in Warehouse Stock):</strong> Saving with status{' '}
-          <strong>Draft</strong> saves this receipt for inspection only. Change{' '}
-          <strong>Document Status</strong> below to <strong>Received (Post to Inventory)</strong> to add stock to Warehouse inventory.
+        <div className="px-3 py-2 sm:p-3.5 bg-[#F5A623]/10 border border-[#F5A623]/30 rounded-xl text-amber-700 dark:text-amber-300 text-[11px] sm:text-xs font-medium flex items-start gap-2">
+          <Clock className="w-4 h-4 shrink-0 mt-0.5 text-[#F5A623]" />
+          <span>
+            <strong>Draft Mode:</strong> Saved for inspection only. Switch status to <strong>Received</strong> to add stock to inventory.
+          </span>
         </div>
       )}
-      
-      {/* Header Receipt Information */}
-      <div className="bg-card/50 border border-border rounded-xl p-4 sm:p-5 space-y-4">
-        <div className="border-b border-border/60 pb-2.5">
+
+      {/* Mobile 2-Step Switcher (< md) */}
+      <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-secondary/70 dark:bg-[#0D1B30] border border-border md:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileStep('header')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileStep === 'header'
+              ? 'bg-[#0878FF] text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>1. Receipt Info</span>
+          {hasHeaderErrors && <span className="w-2 h-2 rounded-full bg-[#F04452]" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileStep('items')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            mobileStep === 'items'
+              ? 'bg-[#0878FF] text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>2. Items ({items.length})</span>
+          {hasItemErrors && <span className="w-2 h-2 rounded-full bg-[#F04452]" />}
+        </button>
+      </div>
+
+      {/* Step 1: Header Receipt Information (Always visible on md+, toggled on mobile) */}
+      <div className={`bg-card/50 border border-border rounded-xl p-3.5 sm:p-5 space-y-3.5 ${mobileStep === 'header' ? 'block' : 'hidden md:block'}`}>
+        <div className="border-b border-border/60 pb-2 hidden sm:block">
           <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
             <FileText className="w-4 h-4 text-primary" />
             Receipt Information
@@ -405,89 +699,149 @@ function DeliveryReceiptFormContent({ methods, suppliers }: { methods: any; supp
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {/* Supplier */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+          {/* Supplier (Custom SearchableSelect replacing native select) */}
           <div className="sm:col-span-2 lg:col-span-1">
-            <SelectBox 
-              label="Supplier *" 
-              {...register('supplierId')} 
-              options={suppliers.map((s: any) => ({ value: String(s.id), label: s.supplierName }))}
+            <SearchableSelect
+              label="Supplier"
+              required
+              value={supplierId ? String(supplierId) : ''}
+              onChange={(val) => setValue('supplierId', val, { shouldValidate: true, shouldDirty: true })}
+              options={supplierOptions}
               placeholder="Select Supplier..."
-              error={errors.supplierId?.message as string} 
-              disabled={status === 'Received'}
+              searchPlaceholder="Search accredited supplier..."
+              error={errors.supplierId?.message as string}
+              disabled={isAlreadyPosted}
             />
           </div>
 
-          {/* Delivery Date with Easy Year and Date Selection */}
+          {/* Delivery Date */}
           <div>
-            <DatePickerField 
-              label="Delivery Date" 
+            <DatePickerField
+              label="Delivery Date"
               required
-              value={deliveryDate ? String(deliveryDate).slice(0, 10) : ''} 
-              onChange={(val) => setValue('deliveryDate', val, { shouldValidate: true, shouldDirty: true })} 
-              error={errors.deliveryDate?.message as string} 
-              disabled={status === 'Received'} 
+              value={deliveryDate ? String(deliveryDate).slice(0, 10) : ''}
+              onChange={(val) => setValue('deliveryDate', val, { shouldValidate: true, shouldDirty: true })}
+              error={errors.deliveryDate?.message as string}
+              disabled={isAlreadyPosted}
               mode="delivery"
               placeholder="Select delivery date..."
             />
           </div>
 
-          {/* Status */}
+          {/* Document Status (1-Tap Segmented Toggle replacing broken blank select) */}
           <div>
-            <SelectBox 
-              label="Document Status *" 
-              {...register('status')} 
-              options={[
-                { value: 'Draft', label: 'Draft (Pending Inspection)' }, 
-                { value: 'Received', label: 'Received (Post to Inventory)' }
-              ]} 
-              disabled={status === 'Received'}
-            />
+            <label className="text-xs sm:text-sm font-medium leading-none text-foreground block mb-1.5">
+              Document Status <span className="text-destructive">*</span>
+            </label>
+            <input type="hidden" {...register('status')} />
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-secondary/70 dark:bg-[#0D1B30] border border-border min-h-[42px]">
+              <button
+                type="button"
+                disabled={isAlreadyPosted}
+                onClick={() => setValue('status', 'Draft', { shouldValidate: true, shouldDirty: true })}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  status !== 'Received'
+                    ? 'bg-[#F5A623]/20 text-[#F5A623] border border-[#F5A623]/40 shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground border border-transparent'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>Draft</span>
+              </button>
+              <button
+                type="button"
+                disabled={isAlreadyPosted}
+                onClick={() => setValue('status', 'Received', { shouldValidate: true, shouldDirty: true })}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  status === 'Received'
+                    ? 'bg-[#00C99A]/20 text-[#00C99A] border border-[#00C99A]/40 shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground border border-transparent'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Received</span>
+              </button>
+            </div>
           </div>
 
-          {/* Invoice Number */}
-          <div>
-            <TextInput 
-              label="Invoice Number" 
-              placeholder="e.g. INV-2026-001"
-              {...register('invoiceNumber')} 
-              error={errors.invoiceNumber?.message as string} 
-              disabled={status === 'Received'} 
-            />
-          </div>
+          {/* Supplier DR No. & Control / Ref No. Side-by-Side on Mobile */}
+          <div className="grid grid-cols-2 gap-2.5 sm:contents">
+            <div>
+              <TextInput
+                label="Supplier DR No."
+                placeholder="e.g. 09015"
+                {...register('invoiceNumber')}
+                error={errors.invoiceNumber?.message as string}
+                disabled={isAlreadyPosted}
+              />
+            </div>
 
-          {/* Purchase Order Number */}
-          <div>
-            <TextInput 
-              label="Purchase Order No." 
-              placeholder="e.g. PO-88392"
-              {...register('purchaseOrderNumber')} 
-              error={errors.purchaseOrderNumber?.message as string} 
-              disabled={status === 'Received'} 
-            />
+            <div>
+              <TextInput
+                label="Control / Ref No."
+                placeholder="e.g. B2601-025"
+                {...register('purchaseOrderNumber')}
+                error={errors.purchaseOrderNumber?.message as string}
+                disabled={isAlreadyPosted}
+              />
+            </div>
           </div>
 
           {/* Remarks */}
           <div className="sm:col-span-2 lg:col-span-1">
-            <TextInput 
-              label="Remarks / Notes" 
+            <TextInput
+              label="Remarks / Notes"
               placeholder="Optional delivery notes..."
-              {...register('remarks')} 
-              error={errors.remarks?.message as string} 
-              disabled={status === 'Received'} 
+              {...register('remarks')}
+              error={errors.remarks?.message as string}
+              disabled={isAlreadyPosted}
             />
           </div>
         </div>
+
+        {/* Mobile Step 1 -> Step 2 CTA */}
+        <div className="pt-1 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileStep('items')}
+            className="w-full py-2.5 px-4 rounded-xl bg-[#0878FF]/15 hover:bg-[#0878FF]/25 border border-[#0878FF]/35 text-[#0878FF] dark:text-[#16B8FF] text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <span>Next: Add Received Items ({items.length})</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Line Items Form */}
-      {status !== 'Received' ? (
-         <LineItemsForm control={control} register={register} errors={errors} setValue={setValue} />
-      ) : (
-         <div className="p-6 border border-border rounded-xl bg-muted/20 text-center text-muted-foreground text-sm">
-           Line items are locked because this delivery receipt has already been posted to inventory.
-         </div>
-      )}
+      {/* Step 2: Line Items Form (Always visible on md+, toggled on mobile) */}
+      <div className={`${mobileStep === 'items' ? 'block' : 'hidden md:block'}`}>
+        <div className="mb-3 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileStep('header')}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0878FF] dark:text-[#16B8FF] hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Receipt Info</span>
+          </button>
+        </div>
+
+        {!(isAlreadyPosted) ? (
+          <LineItemsForm
+            control={control}
+            register={register}
+            errors={errors}
+            setValue={setValue}
+            supplierId={supplierId}
+            deliveryDate={deliveryDate}
+            procurementReference={watch('purchaseOrderNumber')}
+          />
+        ) : (
+          <div className="p-6 border border-border rounded-xl bg-muted/20 text-center text-muted-foreground text-sm">
+            Line items are locked because this delivery receipt has already been posted to inventory.
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -594,8 +948,8 @@ export function DeliveryReceipts() {
             <div><p className="text-muted-foreground text-xs">Status</p><p className="font-bold text-foreground">{entity.status}</p></div>
             <div className="col-span-2 sm:col-span-1"><p className="text-muted-foreground text-xs">Supplier</p><p className="font-semibold text-foreground">{entity.supplierName}</p></div>
             <div><p className="text-muted-foreground text-xs">Delivery Date</p><p className="font-medium text-foreground">{entity.deliveryDate ? new Date(entity.deliveryDate).toLocaleDateString() : '-'}</p></div>
-            <div><p className="text-muted-foreground text-xs">Invoice No.</p><p className="font-medium text-foreground">{entity.invoiceNumber || '-'}</p></div>
-            <div><p className="text-muted-foreground text-xs">PO No.</p><p className="font-medium text-foreground">{entity.purchaseOrderNumber || '-'}</p></div>
+            <div><p className="text-muted-foreground text-xs">Supplier DR No.</p><p className="font-medium font-mono text-foreground">{entity.invoiceNumber || '-'}</p></div>
+            <div><p className="text-muted-foreground text-xs">Control / Ref No.</p><p className="font-medium font-mono text-foreground">{entity.purchaseOrderNumber || '-'}</p></div>
           </div>
 
           {/* Mobile Line Items Cards */}
@@ -648,7 +1002,17 @@ export function DeliveryReceipts() {
               <tbody>
                 {entity.items?.map((item: any, idx: number) => (
                   <tr key={idx} className="border-t border-border">
-                    <td className="px-4 py-3 font-medium">{item.medicineName}</td>
+                    <td className="px-4 py-3 font-medium">
+                      <div>{item.medicineName}</div>
+                      {item.priceSource === 'APPROVED_PROCUREMENT' && (
+                        <span className="inline-block mt-0.5 text-[10px] font-semibold text-[#009973] dark:text-[#00C99A]">Approved Procurement</span>
+                      )}
+                      {item.priceSource === 'MANUAL_OVERRIDE' && (
+                        <span className="inline-block mt-0.5 text-[10px] font-semibold text-amber-600 dark:text-[#F5A623]">
+                          Override{item.priceOverrideReason ? `: ${item.priceOverrideReason}` : ''}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground text-xs">
                       {item.batchNumber !== 'N/A' && item.batchNumber ? `B: ${item.batchNumber}` : ''}
                       <br/>

@@ -30,7 +30,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, m
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 md:p-6 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 overflow-y-auto">
           <motion.div 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -45,14 +45,14 @@ export function Modal({ isOpen, onClose, title, description, children, footer, m
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.2 }}
             className={cn(
-              "relative bg-card rounded-2xl shadow-2xl border border-border w-full flex flex-col max-h-[94vh] sm:max-h-[90vh] overflow-hidden my-auto",
+              "relative bg-card rounded-t-3xl sm:rounded-2xl shadow-2xl border border-border w-full flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden sm:my-auto",
               maxWidthClass
             )}
           >
-            <div className="flex items-center justify-between px-4 py-4 sm:px-6 sm:py-5 border-b border-border bg-card sticky top-0 z-10">
-              <div className="pr-4">
-                <h2 className="text-lg sm:text-xl font-bold text-foreground leading-tight">{title}</h2>
-                {description && <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 sm:mt-1">{description}</p>}
+            <div className="flex items-center justify-between px-4 py-3 sm:px-6 sm:py-4 border-b border-border bg-card sticky top-0 z-10 shrink-0">
+              <div className="pr-3 min-w-0">
+                <h2 className="text-base sm:text-xl font-bold text-foreground leading-tight truncate">{title}</h2>
+                {description && <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 truncate">{description}</p>}
               </div>
               <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full h-8 w-8 shrink-0 hover:bg-muted">
                 <X className="w-4 h-4 text-muted-foreground" />
@@ -64,7 +64,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, m
             </div>
 
             {footer && (
-              <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-t border-border bg-muted/30 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-3 rounded-b-2xl sticky bottom-0 z-10 backdrop-blur-md">
+              <div className="px-4 py-3 sm:px-6 sm:py-3.5 border-t border-border bg-card/95 grid grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-3 sm:rounded-b-2xl sticky bottom-0 z-10 backdrop-blur-md pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0">
                 {footer}
               </div>
             )}

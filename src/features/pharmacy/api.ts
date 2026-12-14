@@ -1,4 +1,4 @@
-import { API_URL } from '../../app/api-config';
+import { API_URL, getActiveUserId } from '../../app/api-config';
 import { 
   PharmacyDashboardStats, 
   PharmacyStockItem, 
@@ -12,13 +12,12 @@ import {
   PrescriptionFulfillmentDetails,
   PharmacyStockRequest,
   PharmacyStockRequestItem,
+  PharmacyRequestableMedicine,
   ReceiveDistributionLineConfirmation
 } from './types';
 
 function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
-  const userId = typeof window !== 'undefined' 
-    ? (localStorage.getItem('pharma_userId') || localStorage.getItem('userId') || '1') 
-    : '1';
+  const userId = getActiveUserId();
   return {
     'x-user-id': userId,
     ...extraHeaders
@@ -155,14 +154,21 @@ export const pharmacyApi = {
     userId?: number;
     items: { medicineId: number; quantity: number }[];
   }): Promise<{ success: boolean; stockRequestId: number; requestNumber: string; status: string }> => {
-    const resolvedUserId = payload.userId || Number(localStorage.getItem('pharma_userId') || localStorage.getItem('userId') || 1);
+    const resolvedUserId = payload.userId || Number(getActiveUserId() || 1);
     const res = await fetch(`${API_URL}/api/pharmacy/stock-requests`, {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...payload, userId: resolvedUserId })
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to submit stock request to Central Warehouse');
+    const rawText = await res.text();
+    let data: any = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { error: rawText || `Server returned HTTP ${res.status}` };
+    }
+    if (!res.ok) throw new Error(data.error || data.message || `Failed to submit stock request (HTTP ${res.status})`);
+    return data;
     return data;
   },
 
@@ -180,8 +186,8 @@ export const pharmacyApi = {
       headers: getAuthHeaders()
     });
     if (!res.ok) {
-      // Fallback to warehouse medicines endpoint if needed
-      const fallback = await fetch(`${API_URL}/api/warehouse/medicines`, { headers: getAuthHeaders() });
+      // Fallback to warehouse medicines endpoint if needed (active only for new requests)
+      const fallback = await fetch(`${API_URL}/api/warehouse/medicines?activeOnly=true`, { headers: getAuthHeaders() });
       if (!fallback.ok) throw new Error('Failed to load medicines catalog');
       return fallback.json();
     }

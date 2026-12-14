@@ -14,7 +14,7 @@ import { API_URL } from '../../../../app/api-config';
 const categorySchema = z.object({
   name: z.string().min(1, 'Category Name is required').max(100, 'Maximum 100 characters').trim(),
   description: z.string().max(255).optional(),
-  status: z.enum(['Active', 'Inactive']).default('Active'),
+  status: z.enum(['Active', 'Inactive']),
 });
 
 type CategoryFormData = z.infer<typeof categorySchema>;

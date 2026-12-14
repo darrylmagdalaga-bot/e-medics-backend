@@ -1,32 +1,26 @@
 import React, { useState } from 'react';
 import {
-  LayoutDashboard,
+  Home,
   Boxes,
-  ClipboardList,
+  FileText,
   Truck,
-  HeartHandshake,
+  Pill,
   BarChart3,
   User,
   Settings,
-  MapPin,
-  MoreHorizontal,
   Bell,
-  Sun,
-  Moon,
-  Monitor,
-  Calendar,
+  LogOut,
+  ChevronLeft,
+  ChevronRight,
   Menu,
   X,
-  LogOut,
+  MoreHorizontal,
+  MapPin,
   ShieldCheck,
-  RefreshCw,
-  ChevronRight,
-  ChevronLeft,
-  PackageCheck,
-  Clock,
   AlertTriangle,
-  Cross,
-  SlidersHorizontal,
+  Sun,
+  Moon,
+  RefreshCw,
 } from 'lucide-react';
 import { BhwThemePreference } from './BarangayProfileSettings';
 
@@ -45,7 +39,7 @@ interface BarangayLayoutProps {
   onTabChange: (tab: BarangayNavTab) => void;
   barangayName: string;
   stationLabel: string;
-  userName: string;
+  userName?: string;
   userRole?: string;
   pendingReceiptsCount: number;
   pendingRequestsCount: number;
@@ -63,17 +57,10 @@ interface NavItemConfig {
   label: string;
   shortLabel: string;
   description: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ElementType;
   badge?: number;
-  badgeTone?: 'purple' | 'amber';
+  badgeTone?: 'purple' | 'amber' | 'rose';
   group: 'primary' | 'account';
-}
-
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning, BHW!';
-  if (hour < 18) return 'Good afternoon, BHW!';
-  return 'Good evening, BHW!';
 }
 
 export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
@@ -99,111 +86,56 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const currentDateStr = new Date().toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  const isDark =
+    theme === 'dark' ||
+    (theme === 'system' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  const toggleTheme = () => {
+    onThemeChange(isDark ? 'light' : 'dark');
+  };
 
   const navItems: NavItemConfig[] = [
-    {
-      id: 'overview',
-      label: 'Home Overview',
-      shortLabel: 'Home',
-      description: 'Station overview, pending requests & recent activity',
-      icon: LayoutDashboard,
-      group: 'primary',
-    },
-    {
-      id: 'inventory',
-      label: 'Inventory',
-      shortLabel: 'Inventory',
-      description: 'Batch-level stock lots, FEFO sequence & expiry monitoring',
-      icon: Boxes,
-      group: 'primary',
-    },
-    {
-      id: 'requests',
-      label: 'Stock Requests',
-      shortLabel: 'Requests',
-      description: 'Requisition replenishment stock from CHO Warehouse',
-      icon: ClipboardList,
-      badge: pendingRequestsCount,
-      badgeTone: 'purple',
-      group: 'primary',
-    },
-    {
-      id: 'receive',
-      label: 'Receipts',
-      shortLabel: 'Receipts',
-      description: 'Verify physical deliveries & confirm warehouse receipts',
-      icon: Truck,
-      badge: pendingReceiptsCount,
-      badgeTone: 'amber',
-      group: 'primary',
-    },
-    {
-      id: 'disburse',
-      label: 'Release Medicine',
-      shortLabel: 'Release',
-      description: 'FEFO patient medicine release & electronic vouchers',
-      icon: HeartHandshake,
-      group: 'primary',
-    },
-    {
-      id: 'reports',
-      label: 'Reports',
-      shortLabel: 'Reports',
-      description: 'Inventory movement ledger, discrepancy audit & exports',
-      icon: BarChart3,
-      group: 'primary',
-    },
-    {
-      id: 'profile',
-      label: 'Profile',
-      shortLabel: 'Profile',
-      description: 'Authenticated worker identity & station scope',
-      icon: User,
-      group: 'account',
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      shortLabel: 'Settings',
-      description: 'Appearance theme (Light / Dark / System) & session controls',
-      icon: Settings,
-      group: 'account',
-    },
+    { id: 'overview', label: 'Home Overview', shortLabel: 'Home', description: 'Station overview, pending requests & recent activity', icon: Home, group: 'primary' },
+    { id: 'inventory', label: 'Inventory', shortLabel: 'Inventory', description: 'Batch-level stock lots, FEFO sequence & expiry monitoring', icon: Boxes, group: 'primary' },
+    { id: 'requests', label: 'Stock Requests', shortLabel: 'Requests', description: 'Requisition replenishment stock from CHO Warehouse', icon: FileText, badge: pendingRequestsCount, badgeTone: 'purple', group: 'primary' },
+    { id: 'receive', label: 'Confirm Receipt', shortLabel: 'Receipts', description: 'Verify physical deliveries & confirm warehouse receipts', icon: Truck, badge: pendingReceiptsCount, badgeTone: 'amber', group: 'primary' },
+    { id: 'disburse', label: 'Release Medicine', shortLabel: 'Releasing', description: 'FEFO patient medicine release & electronic vouchers', icon: Pill, group: 'primary' },
+    { id: 'reports', label: 'Audit & Reports', shortLabel: 'Reports', description: 'Inventory movement ledger, discrepancy audit & exports', icon: BarChart3, group: 'primary' },
+    { id: 'profile', label: 'Station Profile', shortLabel: 'Profile', description: 'Authenticated worker identity & station scope', icon: User, group: 'account' },
+    { id: 'settings', label: 'Portal Settings', shortLabel: 'Settings', description: 'Appearance theme (Light / Dark / System) & session controls', icon: Settings, group: 'account' },
   ];
 
   const primaryItems = navItems.filter((item) => item.group === 'primary');
   const accountItems = navItems.filter((item) => item.group === 'account');
-  const mobileBottomItems = [
-    navItems[0], // overview
-    navItems[1], // inventory
-    navItems[2], // requests
-    navItems[4], // disburse
-  ];
-  const mobileMoreItems = [
-    navItems[3], // receive
-    navItems[5], // reports
-    navItems[6], // profile
-    navItems[7], // settings
+
+  const mobileBottomItems: {
+    id: BarangayNavTab | 'more';
+    label: string;
+    icon: React.ElementType;
+    badge?: number;
+  }[] = [
+    { id: 'overview', label: 'Home', icon: Home },
+    { id: 'inventory', label: 'Inventory', icon: Boxes },
+    { id: 'requests', label: 'Requests', icon: FileText, badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined },
+    { id: 'disburse', label: 'Releasing', icon: Pill },
+    { id: 'more', label: 'More', icon: MoreHorizontal, badge: pendingReceiptsCount > 0 ? pendingReceiptsCount : undefined },
   ];
 
+  const mobileMoreItems = [navItems[3], navItems[5], navItems[6], navItems[7]];
   const activeItem = navItems.find((n) => n.id === activeTab) || navItems[0];
   const totalAlertsCount = pendingReceiptsCount + lowStockCount + expiryWatchCount;
   const isMoreTabActive = mobileMoreItems.some((m) => m.id === activeTab);
 
   const initials =
-    (userName || 'BH')
-      .split(' ')
-      .filter(Boolean)
+    (userName || 'ME')
+      .split(/[\s,()]+/)
+      .filter((p) => p && p.toUpperCase() !== 'BHW')
       .map((part) => part[0])
       .join('')
       .slice(0, 2)
-      .toUpperCase() || 'BH';
+      .toUpperCase() || 'ME';
 
   const handleSelectTab = (tab: BarangayNavTab) => {
     onTabChange(tab);
@@ -224,24 +156,20 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
         title={sidebarCollapsed ? item.label : undefined}
         className={`w-full flex items-center ${
           sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
-        } py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 ${
+        } py-2.5 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${
           isActive
-            ? 'bg-white/20 text-white shadow-sm backdrop-blur-xs dark:bg-[#34204F] dark:text-[#F5F3FF] dark:border dark:border-[#A78BFA]/30'
-            : 'text-purple-100/80 hover:text-white hover:bg-white/10 dark:text-[#B6ADC9] dark:hover:text-[#F5F3FF] dark:hover:bg-[#2A2040]'
+            ? 'bg-gradient-to-r from-[#A100FF] to-[#B52AFF] text-white shadow-[0_0_20px_rgba(161,0,255,0.28)]'
+            : 'text-[#514361] dark:text-[#D6C6E8] hover:text-[#180C25] dark:hover:text-white hover:bg-[#EBD5FF]/60 dark:hover:bg-[#20102F]'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <Icon className="w-4.5 h-4.5 shrink-0" />
-          {!sidebarCollapsed && <span className="truncate">{item.shortLabel === 'Home' ? 'Home' : item.label}</span>}
+          <Icon className="w-4 h-4 shrink-0" />
+          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
         </div>
         {!sidebarCollapsed && item.badge !== undefined && item.badge > 0 && (
           <span
             className={`px-2 py-0.5 text-[10px] font-black rounded-full shrink-0 ${
-              isActive
-                ? 'bg-white text-[#4C1D95] dark:bg-[#A78BFA] dark:text-[#1E1145]'
-                : item.badgeTone === 'amber'
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-white/20 text-white dark:bg-[#34204F] dark:text-[#C4B5FD]'
+              isActive ? 'bg-white text-[#8A00D4]' : 'bg-[#FF3864] text-white'
             }`}
           >
             {item.badge}
@@ -250,162 +178,30 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
       </button>
     );
   };
-
-  const renderDrawerNavButton = (item: NavItemConfig) => {
-    const Icon = item.icon;
-    const isActive = activeTab === item.id;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => handleSelectTab(item.id)}
-        className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-          isActive
-            ? 'bg-accent text-accent-foreground border border-primary/25'
-            : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
-        }`}
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-primary' : ''}`} />
-          <span className="truncate">{item.label}</span>
-        </div>
-        {item.badge !== undefined && item.badge > 0 && (
-          <span
-            className={`px-2 py-0.5 text-[10px] font-black rounded-full shrink-0 ${
-              item.badgeTone === 'amber'
-                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                : 'bg-primary text-primary-foreground'
-            }`}
-          >
-            {item.badge}
-          </span>
-        )}
-      </button>
-    );
-  };
-
-  const notificationsPopover = notificationsOpen && (
-    <>
-      <div className="fixed inset-0 z-40" onClick={() => setNotificationsOpen(false)} />
-      <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-popover border border-border shadow-2xl z-50 overflow-hidden text-popover-foreground">
-        <div className="p-3.5 border-b border-border flex items-center justify-between bg-secondary/50">
-          <div>
-            <h3 className="text-xs font-black text-foreground uppercase tracking-wider">
-              Station Alerts
-            </h3>
-            <p className="text-[11px] text-muted-foreground truncate">
-              {stationLabel} • Live inventory &amp; deliveries
-            </p>
-          </div>
-          {onRefreshStats && (
-            <button
-              type="button"
-              onClick={onRefreshStats}
-              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-              title="Refresh Alerts"
-              aria-label="Refresh Alerts"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="p-2.5 space-y-2 max-h-80 overflow-y-auto">
-          {pendingReceiptsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('receive')}
-              className="w-full p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/20 flex items-start gap-2.5 text-left transition-colors"
-            >
-              <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-foreground">
-                  {pendingReceiptsCount} Incoming Shipment(s)
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Verify and accept Warehouse deliveries into station stock
-                </p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-            </button>
-          )}
-
-          {lowStockCount > 0 && (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('inventory')}
-              className="w-full p-2.5 rounded-xl bg-primary/10 hover:bg-primary/15 border border-primary/20 flex items-start gap-2.5 text-left transition-colors"
-            >
-              <AlertTriangle className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-foreground">
-                  {lowStockCount} Low Stock Medicine(s)
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Review inventory and submit stock replenishment requests
-                </p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-            </button>
-          )}
-
-          {expiryWatchCount > 0 && (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('inventory')}
-              className="w-full p-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/20 flex items-start gap-2.5 text-left transition-colors"
-            >
-              <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-foreground">
-                  {expiryWatchCount} Near-Expiry / Expired Lot(s)
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Review FEFO batches requiring priority release or quarantine
-                </p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-            </button>
-          )}
-
-          {totalAlertsCount === 0 && (
-            <div className="py-8 text-center">
-              <PackageCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto mb-2 opacity-80" />
-              <p className="text-xs font-bold text-foreground">All Station Operations Normal</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                No pending receipts or stock alerts for Barangay {barangayName}.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
-    </>
-  );
-
   return (
-    <div className="portal-bhw flex h-full w-full bg-background text-foreground overflow-hidden">
-      {/* ========================================================= */}
-      {/* DESKTOP PERSISTENT COLLAPSIBLE LEFT SIDEBAR (lg+)         */}
-      {/* ========================================================= */}
+    <div className="portal-bhw flex h-full w-full bg-background text-foreground overflow-hidden select-none font-sans">
+      {/* DESKTOP PERSISTENT SIDEBAR (lg+) */}
       <aside
-        className={`hidden lg:flex flex-col justify-between shrink-0 h-full z-20 transition-all duration-200 bg-gradient-to-b from-[#4C1D95] via-[#5B21B6] to-[#3B0764] dark:from-[#171225] dark:via-[#171225] dark:to-[#171225] dark:border-r dark:border-[#382C50] ${
-          sidebarCollapsed ? 'w-[78px]' : 'w-64 xl:w-72'
+        aria-label="Barangay Portal Sidebar Navigation"
+        className={`hidden lg:flex flex-col justify-between shrink-0 h-full z-20 transition-all duration-200 bg-[#F1EAF8] dark:bg-[#10071C] border-r border-[#E7D9F3] dark:border-[#38204F] ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-64 xl:w-72'
         }`}
       >
-        <div className="p-3.5 xl:p-4 overflow-y-auto flex-1 sidebar-nav-scroll space-y-5">
-          {/* Brand Header + Collapse Toggle */}
+        <div className="p-4 overflow-y-auto flex-1 custom-scrollbar space-y-5">
           <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2 pt-1 px-1`}>
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-white/15 dark:bg-[#34204F] border border-white/20 dark:border-[#A78BFA]/25 flex items-center justify-center shrink-0">
-                <Cross className="w-4.5 h-4.5 text-white dark:text-[#C4B5FD]" />
-              </div>
+              <img
+                src="/emedics_logo.png"
+                alt="eMEDICS"
+                className="w-9 h-9 object-contain shrink-0 select-none drop-shadow-[0_3px_10px_rgba(161,0,255,0.35)]"
+              />
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <h1 className="font-black text-base tracking-tight text-white dark:text-[#F5F3FF] leading-none">
+                  <h1 className="font-black text-base tracking-tight text-foreground leading-none">
                     eMEDICS
                   </h1>
-                  <span className="text-[10px] font-bold text-purple-200/90 dark:text-[#B6ADC9] uppercase tracking-widest block mt-1 truncate">
-                    BHW Portal
+                  <span className="text-[10px] font-bold text-[#8A00D4] dark:text-[#D66BFF] uppercase tracking-widest block mt-1 truncate">
+                    BHW PORTAL
                   </span>
                 </div>
               )}
@@ -415,9 +211,9 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed(true)}
-                className="p-1.5 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 dark:text-[#B6ADC9] dark:hover:bg-[#2A2040] transition-colors shrink-0"
-                title="Collapse sidebar"
-                aria-label="Collapse sidebar"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[#EBD5FF]/50 dark:hover:bg-[#20102F] transition-colors cursor-pointer"
+                title="Collapse Sidebar"
+                aria-label="Collapse Sidebar"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -425,90 +221,96 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
           </div>
 
           {sidebarCollapsed && (
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(false)}
-                className="p-1.5 rounded-lg text-purple-200 hover:text-white hover:bg-white/10 dark:text-[#B6ADC9] dark:hover:bg-[#2A2040] transition-colors"
-                title="Expand sidebar"
-                aria-label="Expand sidebar"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              className="w-full flex justify-center p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-[#EBD5FF]/50 dark:hover:bg-[#20102F] transition-colors cursor-pointer"
+              title="Expand Sidebar"
+              aria-label="Expand Sidebar"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+
+          {!sidebarCollapsed && (
+            <div className="p-3 rounded-xl bg-card border border-border space-y-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#8A00D4] dark:text-[#D66BFF]">
+                <MapPin className="w-3 h-3 shrink-0" />
+                <span>Assigned Station</span>
+              </div>
+              <div className="text-xs font-bold text-foreground truncate">{stationLabel}</div>
+              <div className="flex items-center gap-1.5 text-[10px] text-[#00D6A0] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00D6A0]" />
+                <span>Active • Server-Isolated</span>
+              </div>
             </div>
           )}
 
-          {/* Primary Nav */}
-          <nav className="space-y-1" aria-label="Primary BHW Navigation">
-            {primaryItems.map(renderDesktopSidebarButton)}
-          </nav>
-
-          {/* Account Group */}
-          <div className="pt-2 border-t border-white/15 dark:border-[#382C50]">
+          <div className="space-y-1.5">
             {!sidebarCollapsed && (
-              <div className="text-[10px] font-bold text-purple-200/75 dark:text-[#B6ADC9] uppercase tracking-widest px-3.5 mb-2">
-                Account
+              <div className="px-2 text-[10px] font-black uppercase tracking-widest text-[#81728F] dark:text-[#A18DB8]">
+                Station Operations
               </div>
             )}
-            <nav className="space-y-1" aria-label="Account BHW Navigation">
-              {accountItems.map(renderDesktopSidebarButton)}
-            </nav>
+            <nav className="space-y-1">{primaryItems.map(renderDesktopSidebarButton)}</nav>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-border">
+            {!sidebarCollapsed && (
+              <div className="px-2 text-[10px] font-black uppercase tracking-widest text-[#81728F] dark:text-[#A18DB8]">
+                Account & System
+              </div>
+            )}
+            <nav className="space-y-1">{accountItems.map(renderDesktopSidebarButton)}</nav>
           </div>
         </div>
 
-        {/* Sidebar Station Identity Footer */}
-        <div className="p-3.5 border-t border-white/15 dark:border-[#382C50] space-y-2">
-          {!sidebarCollapsed && (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('profile')}
-              className="w-full p-2.5 rounded-xl bg-white/10 hover:bg-white/15 dark:bg-[#211A32] dark:hover:bg-[#2A2040] border border-white/15 dark:border-[#382C50] flex items-center gap-2.5 text-left transition-colors"
-            >
-              <div className="w-8 h-8 rounded-lg bg-white/20 dark:bg-[#34204F] text-white dark:text-[#C4B5FD] font-black text-xs flex items-center justify-center shrink-0">
+        <div className="p-3.5 border-t border-border bg-card/50">
+          <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} gap-2`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#EBD5FF] dark:bg-[#20102F] border border-[#8A00D4]/30 dark:border-[#D66BFF]/40 flex items-center justify-center text-[#8A00D4] dark:text-white font-black text-xs shrink-0">
                 {initials}
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-white dark:text-[#F5F3FF] truncate">{stationLabel}</p>
-                <p className="text-[10px] text-purple-200/80 dark:text-[#B6ADC9] truncate">
-                  Brgy. {barangayName}
-                </p>
-              </div>
-            </button>
-          )}
-
-          {onLogout && (
-            <button
-              type="button"
-              onClick={onLogout}
-              title={sidebarCollapsed ? 'Sign Out' : undefined}
-              className={`w-full flex items-center ${
-                sidebarCollapsed ? 'justify-center' : 'justify-center gap-2'
-              } px-3 py-2 rounded-xl text-xs font-bold text-purple-100/85 hover:text-white hover:bg-rose-500/25 dark:text-[#B6ADC9] dark:hover:text-rose-300 dark:hover:bg-rose-500/15 transition-colors`}
-            >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              {!sidebarCollapsed && <span>Sign Out</span>}
-            </button>
-          )}
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground truncate">{userName || 'BHW Officer'}</div>
+                  <div className="text-[10px] text-muted-foreground truncate">Brgy. {barangayName}</div>
+                </div>
+              )}
+            </div>
+            {!sidebarCollapsed && onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="p-2 rounded-lg text-muted-foreground hover:text-[#FF3864] hover:bg-[#FF3864]/10 transition-colors cursor-pointer"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
-      {/* ========================================================= */}
-      {/* TABLET & MOBILE SLIDE-OVER DRAWER (< lg)                  */}
-      {/* ========================================================= */}
+      {/* MOBILE / TABLET SLIDE-OVER DRAWER */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-card border-r border-border flex flex-col justify-between h-full z-10 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs lg:hidden flex"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <aside
+            className="relative w-72 max-w-[85vw] bg-card border-r border-border flex flex-col justify-between h-full z-10 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="p-4 overflow-y-auto flex-1 space-y-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                    <Cross className="w-4.5 h-4.5" />
-                  </div>
+                  <img src="/emedics_logo.png" alt="eMEDICS" className="w-8 h-8 object-contain shrink-0 select-none" />
                   <div className="min-w-0">
-                    <h2 className="font-black text-sm text-foreground leading-none">eMEDICS BHW</h2>
-                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider truncate block mt-1">
-                      {stationLabel}
+                    <h2 className="font-black text-sm text-foreground leading-none">eMEDICS</h2>
+                    <span className="text-[10px] font-bold text-[#8A00D4] dark:text-[#D66BFF] uppercase tracking-wider truncate block mt-1">
+                      BHW PORTAL • {barangayName}
                     </span>
                   </div>
                 </div>
@@ -522,292 +324,296 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
                 </button>
               </div>
 
-              <div className="space-y-4">
-                <div>
-                  <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 mb-1.5">
-                    Station Modules
-                  </div>
-                  <nav className="space-y-1">{primaryItems.map(renderDrawerNavButton)}</nav>
+              <div className="space-y-1">
+                <div className="px-2 pb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                  Station Operations
                 </div>
-                <div>
-                  <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-3 mb-1.5">
-                    Account
-                  </div>
-                  <nav className="space-y-1">{accountItems.map(renderDrawerNavButton)}</nav>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-border bg-secondary/40 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-muted-foreground">Theme</span>
-                <div className="flex items-center bg-card p-0.5 rounded-xl border border-border">
-                  {(['light', 'system', 'dark'] as const).map((t) => (
+                {primaryItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
                     <button
-                      key={t}
+                      key={item.id}
                       type="button"
-                      onClick={() => onThemeChange(t)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold capitalize ${
-                        theme === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'
+                      onClick={() => handleSelectTab(item.id)}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                        isActive
+                          ? 'bg-gradient-to-r from-[#A100FF] to-[#B52AFF] text-white shadow-[0_0_16px_rgba(161,0,255,0.28)]'
+                          : 'text-foreground hover:bg-secondary'
                       }`}
                     >
-                      {t}
+                      <div className="flex items-center gap-3">
+                        <Icon className="w-4 h-4" />
+                        <span>{item.label}</span>
+                      </div>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#FF3864] text-white">
+                          {item.badge}
+                        </span>
+                      )}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/15 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out ({userName})</span>
-                </button>
-              )}
+
+              <div className="space-y-1 pt-2 border-t border-border">
+                <div className="px-2 pb-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                  Account & Settings
+                </div>
+                {accountItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectTab(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                        isActive
+                          ? 'bg-gradient-to-r from-[#A100FF] to-[#B52AFF] text-white'
+                          : 'text-foreground hover:bg-secondary'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </aside>
-        </div>
-      )}
 
-      {/* ========================================================= */}
-      {/* MAIN CONTENT SHELL                                        */}
-      {/* ========================================================= */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* DEDICATED MOBILE APP HOME HEADER (< md on Overview tab) */}
-        {activeTab === 'overview' && (
-          <header className="md:hidden shrink-0 bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#4C1D95] dark:from-[#211A32] dark:via-[#2A2040] dark:to-[#171225] dark:border-b dark:border-[#382C50] text-white px-4 pt-3 pb-4 rounded-b-3xl shadow-md z-30">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                className="p-2 -ml-1 rounded-xl hover:bg-white/10 transition-colors"
-                aria-label="Open Navigation Menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center">
-                  <Cross className="w-4 h-4 text-white" />
-                </div>
-                <div className="leading-tight">
-                  <span className="font-black text-sm tracking-tight block">eMEDICS</span>
-                  <span className="text-[10px] text-purple-200 font-semibold block">BHW Portal</span>
-                </div>
-              </div>
-
-              <div className="relative flex items-center gap-1.5">
+            {onLogout && (
+              <div className="p-4 border-t border-border">
                 <button
                   type="button"
                   onClick={() => {
-                    setNotificationsOpen((p) => !p);
-                    setUserMenuOpen(false);
+                    setDrawerOpen(false);
+                    onLogout();
                   }}
-                  className="relative p-2 rounded-xl hover:bg-white/10 transition-colors"
-                  aria-label="Station Alerts"
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#FF3864]/12 hover:bg-[#FF3864]/20 text-[#FF3864] border border-[#FF3864]/25 text-xs font-bold flex items-center justify-center gap-2"
                 >
-                  <Bell className="w-5 h-5" />
-                  {totalAlertsCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#5B21B6] dark:ring-[#211A32]" />
-                  )}
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out</span>
                 </button>
-                {notificationsPopover}
               </div>
-            </div>
-
-            <div className="mt-3 space-y-2.5">
-              <div>
-                <p className="text-base font-black tracking-tight leading-snug">{getGreeting()}</p>
-                <p className="text-xs text-purple-100/90 font-medium truncate">{stationLabel}</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleSelectTab('profile')}
-                className="w-full p-2.5 rounded-2xl bg-card/95 text-card-foreground border border-white/20 dark:border-border shadow-sm flex items-center justify-between gap-2.5 text-left"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-accent text-primary flex items-center justify-center shrink-0">
-                    <MapPin className="w-4.5 h-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-foreground truncate">Barangay {barangayName}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">Server-Isolated Station</p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-              </button>
-            </div>
-          </header>
-        )}
-
-        {/* UNIFIED HEADER BAR (md+ everywhere, AND < md on non-overview inner views) */}
-        <header
-          className={`h-14 md:h-16 bg-card/90 backdrop-blur-md border-b border-border items-center justify-between px-3 sm:px-6 shrink-0 z-30 ${
-            activeTab === 'overview' ? 'hidden md:flex' : 'flex'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            )}
+          </aside>
+        </div>
+      )}
+      {/* MAIN WORKSPACE COLUMN */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-background">
+        {/* TOP APPLICATION HEADER (Section 5 & Reference Image) */}
+        <header className="h-14 sm:h-16 bg-[#F1EAF8]/95 dark:bg-[#10071C]/95 backdrop-blur-md border-b border-[#E7D9F3] dark:border-[#38204F] px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 shrink-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-secondary hover:bg-accent text-foreground border border-border"
+              className="lg:hidden w-9 h-9 rounded-xl hover:bg-card/60 flex items-center justify-center text-foreground transition-colors shrink-0 cursor-pointer"
               aria-label="Open Navigation Menu"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-accent text-accent-foreground shrink-0">
-                  BHW Portal
+            <div className="flex lg:hidden items-center gap-2 min-w-0">
+              <img src="/emedics_logo.png" alt="eMEDICS" className="w-8 h-8 object-contain shrink-0 select-none" />
+              <div className="leading-tight min-w-0">
+                <span className="font-black text-sm sm:text-base tracking-tight text-foreground block truncate">
+                  eMEDICS
                 </span>
-                <span className="hidden xl:inline text-xs text-muted-foreground">/</span>
-                <h2 className="text-sm sm:text-base font-black text-foreground tracking-tight truncate">
-                  {activeItem.label}
-                </h2>
+                <span className="text-[9.5px] sm:text-[10px] text-[#8A00D4] dark:text-[#D66BFF] font-bold uppercase tracking-wider block truncate">
+                  BHW PORTAL
+                </span>
               </div>
-              <p className="hidden md:block text-[11px] text-muted-foreground truncate">
-                {activeItem.description}
-              </p>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2.5 min-w-0">
+              <h2 className="text-base font-black text-foreground tracking-tight truncate">
+                {activeItem.label}
+              </h2>
+              <span className="text-xs text-muted-foreground truncate">
+                — {activeItem.description}
+              </span>
             </div>
           </div>
 
-          {/* Right Header Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-secondary/70 border border-border text-xs font-semibold text-muted-foreground">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
-              <span>{currentDateStr}</span>
-            </div>
-
-            {/* Theme Quick Toggle */}
-            <div
-              className="hidden sm:flex items-center bg-secondary/80 p-0.5 rounded-xl border border-border"
-              role="group"
-              aria-label="Color Theme"
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="w-9 h-9 rounded-full bg-card dark:bg-[#160B24] border border-border hover:border-[#A100FF] flex items-center justify-center text-[#8A00D4] dark:text-[#D66BFF] transition-colors cursor-pointer shrink-0"
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              <button
-                type="button"
-                onClick={() => onThemeChange('light')}
-                className={`p-1.5 rounded-lg transition-all ${
-                  theme === 'light'
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                title="Light Mode"
-                aria-label="Light Mode"
-              >
-                <Sun className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onThemeChange('system')}
-                className={`p-1.5 rounded-lg transition-all ${
-                  theme === 'system'
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                title="System Theme"
-                aria-label="System Theme"
-              >
-                <Monitor className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onThemeChange('dark')}
-                className={`p-1.5 rounded-lg transition-all ${
-                  theme === 'dark'
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                title="Dark Mode"
-                aria-label="Dark Mode"
-              >
-                <Moon className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
-            {/* Notifications Bell */}
+            {activeTab !== 'disburse' && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('disburse')}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 h-9 rounded-full bg-gradient-to-r from-[#A100FF] to-[#B52AFF] hover:from-[#B52AFF] hover:to-[#C74BFF] text-white font-bold text-xs shadow-[0_0_18px_rgba(161,0,255,0.35)] border border-[#EA55FF]/40 transition-all cursor-pointer shrink-0"
+              >
+                <Pill className="w-3.5 h-3.5 shrink-0" />
+                <span>Release</span>
+              </button>
+            )}
+
             <div className="relative">
               <button
                 type="button"
                 onClick={() => {
-                  setNotificationsOpen((prev) => !prev);
+                  setNotificationsOpen((p) => !p);
                   setUserMenuOpen(false);
                 }}
-                className="relative w-9 h-9 rounded-xl bg-secondary hover:bg-accent border border-border flex items-center justify-center text-foreground transition-colors"
-                aria-label="Station Alerts"
+                className="relative w-9 h-9 rounded-full bg-card dark:bg-[#160B24] border border-border hover:border-[#A100FF] flex items-center justify-center text-foreground transition-colors cursor-pointer"
+                aria-label="Station Notifications"
               >
                 <Bell className="w-4 h-4" />
                 {totalAlertsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-card">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3864] text-white text-[10px] font-black flex items-center justify-center border-2 border-[#10071C]">
                     {totalAlertsCount > 99 ? '99+' : totalAlertsCount}
                   </span>
                 )}
               </button>
-              {notificationsPopover}
+
+              {notificationsOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setNotificationsOpen(false)} />
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-24px)] rounded-2xl bg-popover border border-border shadow-2xl z-50 overflow-hidden">
+                    <div className="p-3.5 border-b border-border flex items-center justify-between bg-secondary/50">
+                      <div>
+                        <h3 className="text-xs font-black text-foreground uppercase tracking-wider">Station Alerts</h3>
+                        <p className="text-[11px] text-muted-foreground">{stationLabel}</p>
+                      </div>
+                      {onRefreshStats && (
+                        <button
+                          type="button"
+                          onClick={onRefreshStats}
+                          className="p-1.5 rounded-lg hover:bg-card text-muted-foreground hover:text-foreground transition-colors"
+                          title="Refresh Alerts"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="p-2.5 space-y-2 max-h-80 overflow-y-auto">
+                      {pendingReceiptsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('receive')}
+                          className="w-full p-3 rounded-xl bg-[#FFB020]/12 hover:bg-[#FFB020]/20 border border-[#FFB020]/30 flex items-start gap-3 text-left transition-colors cursor-pointer"
+                        >
+                          <Truck className="w-4 h-4 text-[#FFB020] shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-foreground">
+                              {pendingReceiptsCount} Delivery Receipt(s) Awaiting Confirmation
+                            </div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              Verify incoming stock from CHO Central Warehouse
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 self-center" />
+                        </button>
+                      )}
+
+                      {expiryWatchCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('inventory')}
+                          className="w-full p-3 rounded-xl bg-[#FF3864]/12 hover:bg-[#FF3864]/20 border border-[#FF3864]/30 flex items-start gap-3 text-left transition-colors cursor-pointer"
+                        >
+                          <AlertTriangle className="w-4 h-4 text-[#FF3864] shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-foreground">
+                              {expiryWatchCount} Batch(es) on Expiry Watch
+                            </div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              Review FEFO priority & blocked expired stock
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 self-center" />
+                        </button>
+                      )}
+
+                      {lowStockCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTab('requests')}
+                          className="w-full p-3 rounded-xl bg-[#A100FF]/15 hover:bg-[#A100FF]/25 border border-[#D66BFF]/35 flex items-start gap-3 text-left transition-colors cursor-pointer"
+                        >
+                          <Boxes className="w-4 h-4 text-[#D66BFF] shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-foreground">
+                              {lowStockCount} Low-Stock Medicine(s)
+                            </div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              Submit a replenishment request to CHO Warehouse
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 self-center" />
+                        </button>
+                      )}
+
+                      {totalAlertsCount === 0 && (
+                        <div className="py-8 px-4 text-center">
+                          <ShieldCheck className="w-8 h-8 text-[#00D6A0] mx-auto mb-2" />
+                          <p className="text-xs font-bold text-foreground">All Station Systems Clear</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                            No pending deliveries, low stock, or expiry alerts.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Profile Menu */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => {
-                  setUserMenuOpen((prev) => !prev);
+                  setUserMenuOpen((p) => !p);
                   setNotificationsOpen(false);
                 }}
-                className="flex items-center gap-2 p-1 pr-2.5 rounded-xl bg-secondary hover:bg-accent border border-border transition-colors"
+                className="w-9 h-9 rounded-full bg-[#EBD5FF] dark:bg-[#20102F] border border-[#8A00D4]/30 dark:border-[#D66BFF]/45 flex items-center justify-center text-[#8A00D4] dark:text-white font-black text-xs cursor-pointer shrink-0"
                 aria-label="User Profile Menu"
               >
-                <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground font-black text-xs flex items-center justify-center">
-                  {initials}
-                </div>
-                <span className="hidden md:inline text-xs font-bold text-foreground max-w-[130px] truncate">
-                  {userName}
-                </span>
+                {initials}
               </button>
 
               {userMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-popover border border-border shadow-2xl z-50 p-2 text-popover-foreground">
-                    <div className="px-3 py-2 border-b border-border mb-1">
-                      <p className="text-xs font-bold text-foreground truncate">{userName}</p>
-                      <p className="text-[11px] text-primary font-semibold truncate">
-                        {stationLabel} • {userRole}
-                      </p>
+                  <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-popover border border-border shadow-2xl z-50 overflow-hidden p-2">
+                    <div className="p-3 border-b border-border mb-1.5">
+                      <div className="text-xs font-black text-foreground truncate">{userName || 'BHW Officer'}</div>
+                      <div className="text-[11px] text-muted-foreground truncate">{stationLabel}</div>
+                      <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EBD5FF] dark:bg-[#2A1240] text-[#8A00D4] dark:text-[#D66BFF] text-[10px] font-bold">
+                        <ShieldCheck className="w-3 h-3" />
+                        <span>{userRole}</span>
+                      </div>
                     </div>
+
                     <button
                       type="button"
                       onClick={() => handleSelectTab('profile')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-foreground hover:bg-accent hover:text-accent-foreground transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
                     >
-                      <ShieldCheck className="w-4 h-4 text-primary" />
-                      <span>Profile &amp; Station Scope</span>
+                      <User className="w-4 h-4 text-muted-foreground" />
+                      <span>Station Profile</span>
                     </button>
+
                     <button
                       type="button"
                       onClick={() => handleSelectTab('settings')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-foreground hover:bg-accent hover:text-accent-foreground transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-foreground hover:bg-secondary transition-colors cursor-pointer"
                     >
-                      <Settings className="w-4 h-4 text-primary" />
-                      <span>Appearance &amp; Settings</span>
+                      <Settings className="w-4 h-4 text-muted-foreground" />
+                      <span>Portal Settings</span>
                     </button>
-                    {onRefreshStats && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          onRefreshStats();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-foreground hover:bg-secondary transition-colors text-left"
-                      >
-                        <RefreshCw className="w-4 h-4 text-muted-foreground" />
-                        <span>Sync Station Data</span>
-                      </button>
-                    )}
+
                     {onLogout && (
                       <button
                         type="button"
@@ -815,7 +621,7 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
                           setUserMenuOpen(false);
                           onLogout();
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left mt-1"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-[#FF3864] hover:bg-[#FF3864]/10 transition-colors mt-1 cursor-pointer"
                       >
                         <LogOut className="w-4 h-4" />
                         <span>Sign Out</span>
@@ -828,130 +634,104 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
           </div>
         </header>
 
-        {/* TABLET QUICK-SWITCH BAR (md to lg) */}
-        <div className="hidden md:flex lg:hidden items-center justify-between gap-2 px-4 py-2 bg-card/80 border-b border-border overflow-x-auto no-scrollbar shrink-0">
-          <div className="flex items-center gap-1.5">
-            {primaryItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                    isActive
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{item.shortLabel}</span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span
-                      className={`px-1.5 py-0.2 text-[10px] font-black rounded-full ${
-                        isActive ? 'bg-card text-foreground' : 'bg-amber-500 text-slate-950'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+        {/* SCROLLABLE MAIN CONTENT AREA */}
+        <main className="flex-1 overflow-y-auto p-3 sm:p-5 lg:p-7 pb-24 lg:pb-8 custom-scrollbar">
+          <div className="max-w-7xl mx-auto">
+            {children}
           </div>
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground bg-secondary border border-border whitespace-nowrap shrink-0"
-          >
-            <MoreHorizontal className="w-3.5 h-3.5" />
-            <span>Account</span>
-          </button>
-        </div>
-
-        {/* MAIN SCROLLABLE CONTENT */}
-        <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 lg:p-7 pb-24 md:pb-8">
-          <div className="max-w-[1440px] mx-auto">{children}</div>
         </main>
       </div>
 
-      {/* ========================================================= */}
-      {/* MOBILE SAFE-AREA BOTTOM NAVIGATION (< md)                 */}
-      {/* Home | Inventory | Requests | Release | More              */}
-      {/* ========================================================= */}
+      {/* FIXED BOTTOM NAVIGATION BAR (Section 12 & Reference) */}
       <nav
-        aria-label="Mobile BHW Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card/95 backdrop-blur-lg border-t border-border px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl"
+        aria-label="Mobile BHW Bottom Navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[68px] bg-[#F1EAF8]/95 dark:bg-[#10071C]/95 backdrop-blur-xl border-t border-[#E7D9F3] dark:border-[#38204F] px-2 flex items-center justify-around shadow-[0_-8px_28px_rgba(0,0,0,0.45)]"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        {mobileBottomItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
+        {mobileBottomItems.map((tab) => {
+          const Icon = tab.icon;
+          const isActive =
+            tab.id === 'more'
+              ? mobileMoreOpen || isMoreTabActive
+              : activeTab === tab.id;
+
           return (
             <button
-              key={item.id}
+              key={tab.id}
               type="button"
-              onClick={() => handleSelectTab(item.id)}
-              className={`relative flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[56px] transition-colors ${
-                isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
-              }`}
+              onClick={() => {
+                if (tab.id === 'more') {
+                  setMobileMoreOpen((p) => !p);
+                } else {
+                  handleSelectTab(tab.id as BarangayNavTab);
+                }
+              }}
+              className="relative flex-1 flex items-center justify-center h-full py-1.5 cursor-pointer select-none active:scale-95 transition-transform"
             >
-              <div className={`p-1 rounded-lg transition-colors ${isActive ? 'bg-accent' : ''}`}>
-                <Icon className="w-5 h-5" />
-              </div>
-              <span className="text-[10px] font-bold mt-0.5 truncate max-w-[60px]">
-                {item.shortLabel}
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-primary-foreground text-[9px] font-black flex items-center justify-center">
-                  {item.badge}
-                </span>
+              {isActive ? (
+                <div className="relative flex flex-col items-center justify-center px-4 py-1.5 rounded-2xl bg-gradient-to-b from-[#B52AFF] to-[#7B00CC] border border-[#EA55FF]/75 text-white shadow-[0_0_22px_rgba(161,0,255,0.5)] hover:brightness-105 transition-all">
+                  <Icon className="w-4.5 h-4.5 stroke-[2.2] text-white" />
+                  <span className="text-[10px] font-black text-white mt-0.5 leading-none tracking-tight">
+                    {tab.label}
+                  </span>
+                  {tab.badge !== undefined && tab.badge > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF3864] text-white text-[9px] font-black flex items-center justify-center border border-[#10071C]">
+                      {tab.badge > 99 ? '99+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="relative flex flex-col items-center justify-center px-2 py-1 text-muted-foreground hover:text-foreground transition-colors">
+                  <div className="relative">
+                    <Icon className="w-5 h-5" />
+                    {tab.badge !== undefined && tab.badge > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF3864] text-white text-[9px] font-black flex items-center justify-center border border-[#10071C]">
+                        {tab.badge > 99 ? '99+' : tab.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-semibold mt-1 leading-none tracking-tight">
+                    {tab.label}
+                  </span>
+                </div>
               )}
             </button>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => setMobileMoreOpen(true)}
-          className={`relative flex flex-col items-center justify-center py-1 px-2 rounded-xl min-w-[56px] transition-colors ${
-            isMoreTabActive || mobileMoreOpen ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <div className={`p-1 rounded-lg transition-colors ${isMoreTabActive || mobileMoreOpen ? 'bg-accent' : ''}`}>
-            <MoreHorizontal className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-bold mt-0.5">More</span>
-          {pendingReceiptsCount > 0 && (
-            <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
-              {pendingReceiptsCount}
-            </span>
-          )}
-        </button>
       </nav>
 
-      {/* MOBILE "MORE" SHEET (< md) */}
+      {/* MOBILE "MORE" BOTTOM SHEET */}
       {mobileMoreOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileMoreOpen(false)} />
-          <div className="relative bg-card border-t border-border rounded-t-3xl p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] z-10 shadow-2xl space-y-4">
-            <div className="w-10 h-1 bg-border rounded-full mx-auto -mt-1 mb-1" />
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-black text-foreground">More BHW Tools</h3>
-                <p className="text-[11px] text-muted-foreground">{stationLabel}</p>
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs lg:hidden flex flex-col justify-end"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="bg-popover border-t border-border rounded-t-3xl p-4 pb-8 space-y-3 shadow-2xl max-h-[82vh] overflow-y-auto animate-in slide-in-from-bottom duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 bg-border rounded-full mx-auto mb-1" />
+            <div className="flex items-center justify-between px-1 pb-2 border-b border-border">
+              <div className="flex items-center gap-2.5">
+                <img src="/emedics_logo.png" alt="eMEDICS" className="w-7 h-7 object-contain" />
+                <div>
+                  <h3 className="text-sm font-black text-foreground">More Station Modules</h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Confirm Receipts, Reports, Profile & Settings
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMoreOpen(false)}
-                className="p-2 rounded-xl bg-secondary text-muted-foreground"
+                className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center text-muted-foreground hover:text-foreground"
                 aria-label="Close More Menu"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2">
               {mobileMoreItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -960,47 +740,49 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectTab(item.id)}
-                    className={`relative flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all ${
+                    className={`w-full flex items-center justify-between p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-primary border-primary text-primary-foreground shadow-sm'
-                        : 'bg-secondary/50 border-border text-foreground hover:bg-secondary'
+                        ? 'bg-[#2A1240] border-[#D66BFF] text-white shadow-[0_0_16px_rgba(161,0,255,0.25)]'
+                        : 'bg-card border-border text-foreground hover:bg-secondary'
                     }`}
                   >
-                    <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-primary-foreground' : 'text-primary'}`} />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold truncate">{item.shortLabel}</p>
-                      <p className={`text-[10px] truncate ${isActive ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
-                        {item.id === 'receive' && pendingReceiptsCount > 0
-                          ? `${pendingReceiptsCount} Pending`
-                          : 'Open view'}
-                      </p>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          isActive
+                            ? 'bg-[#A100FF] text-white'
+                            : 'bg-secondary text-[#8A00D4] dark:text-[#D66BFF] border border-border'
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">{item.label}</div>
+                        <div className="text-xs text-muted-foreground truncate">{item.description}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className="px-2 py-0.5 bg-[#FF3864] text-white text-xs font-black rounded-full">
+                          {item.badge}
+                        </span>
+                      )}
+                      <ChevronRight className="w-4 h-4 text-muted-foreground" />
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            <div className="pt-2 border-t border-border space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-                  Appearance
-                </span>
-                <div className="flex items-center bg-secondary p-0.5 rounded-xl border border-border">
-                  {(['light', 'system', 'dark'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => onThemeChange(t)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${
-                        theme === t ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="px-3.5 py-2 rounded-xl bg-secondary border border-border text-xs font-bold flex items-center gap-2 text-foreground"
+              >
+                {isDark ? <Sun className="w-4 h-4 text-[#D66BFF]" /> : <Moon className="w-4 h-4 text-[#8A00D4]" />}
+                <span>{isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
+              </button>
 
               {onLogout && (
                 <button
@@ -1009,10 +791,10 @@ export const BarangayLayout: React.FC<BarangayLayoutProps> = ({
                     setMobileMoreOpen(false);
                     onLogout();
                   }}
-                  className="w-full py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold flex items-center justify-center gap-2"
+                  className="px-4 py-2 rounded-xl bg-[#FF3864]/12 text-[#FF3864] border border-[#FF3864]/25 text-xs font-bold flex items-center gap-1.5"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out ({userName})</span>
+                  <span>Sign Out</span>
                 </button>
               )}
             </div>

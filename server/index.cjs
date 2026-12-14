@@ -8,12 +8,23 @@ const ClinicalService = require('./services/clinicalService.cjs');
 const PrescriptionService = require('./services/prescriptionService.cjs');
 const BarangayService = require('./services/barangayService.cjs');
 const AccountService = require('./services/accountService.cjs');
+const UserProfileService = require('./services/userProfileService.cjs');
 const ReportService = require('./services/reportService.cjs');
 const StockRequestService = require('./services/stockRequestService.cjs');
+const ProcurementPriceService = require('./services/procurementPriceService.cjs');
+const MedicineLifecycleService = require('./services/medicineLifecycleService.cjs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
+let compression;
+try {
+  compression = require('compression');
+} catch (e) {}
+
 const app = express();
+if (compression) {
+  app.use(compression({ threshold: 1024 }));
+}
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -25,7 +36,9 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Bypass-Tunnel-Reminder', 'Authorization', 'x-user-id', 'X-User-Id'] }));
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 sql.on("error", err => { console.warn("SQL Pool Notice/Error:", err.message); });
 process.on("uncaughtException", err => { console.error("Global Uncaught Exception:", err.message); });
@@ -147,7 +160,7 @@ app.post('/api/login', async (req, res) => {
         const request = new sql.Request();
         request.input('username', sql.NVarChar, username);
         request.input('password', sql.NVarChar, password);
-        const result = await request.query('SELECT UserID, Role, IsActive, Barangay, LocationID, FullName, Username, MustChangePassword FROM Users WHERE Username = @username AND Password = @password');
+        const result = await request.query('SELECT UserID, Role, IsActive, Barangay, LocationID, FullName, Username, MustChangePassword, ProfilePhotoURL, Email, ContactNumber FROM Users WHERE Username = @username AND Password = @password');
         if (result.recordset.length > 0) {
             const user = result.recordset[0];
             if (user.IsActive) {
@@ -167,6 +180,9 @@ app.post('/api/login', async (req, res) => {
                     locationId: user.LocationID || null,
                     fullName: user.FullName,
                     username: user.Username,
+                    email: user.Email || null,
+                    contactNumber: user.ContactNumber || null,
+                    profilePhotoUrl: user.ProfilePhotoURL || null,
                     mustChangePassword: Boolean(user.MustChangePassword)
                 });
             } else {
@@ -177,6 +193,80 @@ app.post('/api/login', async (req, res) => {
         }
     } catch (err) {
         res.status(500).json({ success: false, message: 'Database error' });
+    }
+});
+
+// --- ACCOUNT PROFILE & SECURITY MANAGEMENT (PHARMACY & WAREHOUSE ONLY) ---
+// GET /api/account/me - Retrieve own authenticated profile
+app.get('/api/account/me', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const userId = getAuthUserId(req);
+        const profile = await UserProfileService.getOwnProfile(pool, userId);
+        res.json(profile);
+    } catch (err) {
+        const code = err.statusCode || (err.message && err.message.includes('Access Denied') ? 403 : 401);
+        res.status(code).json({ error: err.message });
+    }
+});
+
+// PUT /api/account/me - Update permitted personal profile fields
+app.put('/api/account/me', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const userId = getAuthUserId(req);
+        const updated = await UserProfileService.updateOwnProfile(pool, userId, req.body);
+        res.json({
+            success: true,
+            profile: updated,
+            message: 'Your profile has been updated successfully.'
+        });
+    } catch (err) {
+        const code = err.statusCode || (err.message && err.message.includes('Access Denied') ? 403 : err.message && err.message.includes('Unauthorized') ? 401 : 400);
+        res.status(code).json({ error: err.message });
+    }
+});
+
+// POST /api/account/me/photo - Upload or update profile photo
+app.post('/api/account/me/photo', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const userId = getAuthUserId(req);
+        const photoData = req.body && (req.body.photo || req.body.image || req.body.data);
+        if (!photoData) {
+            return res.status(400).json({ error: 'No image data provided. Please provide a valid JPG, PNG, or WebP image.' });
+        }
+        const result = await UserProfileService.uploadProfilePhoto(pool, userId, photoData);
+        res.json(result);
+    } catch (err) {
+        const code = err.statusCode || (err.message && err.message.includes('Access Denied') ? 403 : err.message && err.message.includes('Unauthorized') ? 401 : 400);
+        res.status(code).json({ error: err.message });
+    }
+});
+
+// DELETE /api/account/me/photo - Remove profile photo and restore default initials avatar
+app.delete('/api/account/me/photo', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const userId = getAuthUserId(req);
+        const result = await UserProfileService.removeProfilePhoto(pool, userId);
+        res.json(result);
+    } catch (err) {
+        const code = err.statusCode || (err.message && err.message.includes('Access Denied') ? 403 : err.message && err.message.includes('Unauthorized') ? 401 : 400);
+        res.status(code).json({ error: err.message });
+    }
+});
+
+// PUT /api/account/me/password - Change password after verifying current password
+app.put('/api/account/me/password', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const userId = getAuthUserId(req);
+        const result = await UserProfileService.changePassword(pool, userId, req.body);
+        res.json(result);
+    } catch (err) {
+        const code = err.statusCode || (err.message && err.message.includes('Access Denied') ? 403 : err.message && err.message.includes('Unauthorized') ? 401 : 400);
+        res.status(code).json({ error: err.message });
     }
 });
 
@@ -461,7 +551,11 @@ app.get('/api/medicines', async (req, res) => {
             FROM Medicines m
             JOIN Medicine_Unit mu ON m.UnitID = mu.UnitID
             LEFT JOIN Medicine_Category mc ON m.CategoryID = mc.CategoryID
+            LEFT JOIN Warehouse_Medicines wm ON m.MedicineID = wm.MedicineID
             WHERE m.IsActive = 1
+              AND ISNULL(wm.IsDeleted, 0) = 0
+              AND ISNULL(wm.IsActive, 1) = 1
+              AND ISNULL(wm.Status, 'Active') = 'Active'
         `);
         res.json(result.recordset);
     } catch (err) {
@@ -549,9 +643,9 @@ app.post('/api/stock-request', async (req, res) => {
                 whItemReq.input('CreatedBy', sql.Int, userId);
                 await whItemReq.query(`
                     INSERT INTO Warehouse_StockRequestItems (
-                        StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased, CreatedBy, CreatedDate, IsDeleted
+                        StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased, QuantityUnfulfilled, CreatedBy, CreatedDate, IsDeleted
                     ) VALUES (
-                        @StockRequestID, @MedicineID, @QuantityRequested, @QuantityRequested, 0, @CreatedBy, SYSUTCDATETIME(), 0
+                        @StockRequestID, @MedicineID, @QuantityRequested, 0, 0, 0, @CreatedBy, SYSUTCDATETIME(), 0
                     )
                 `);
             }
@@ -915,7 +1009,7 @@ app.get('/api/medicine-categories', async (req, res) => {
 app.get('/api/warehouse/medicines-full', async (req, res) => {
     try {
         await sql.connect(config);
-        const result = await sql.query('SELECT m.MedicineID, m.ProductName, m.GenericName, m.BrandName, m.Dosage, m.Form, m.Description, m.UnitID, mu.UnitName, m.CategoryID, mc.CategoryName, ISNULL(ws.TotalStock, 0) as TotalStock FROM Medicines m JOIN Medicine_Unit mu ON m.UnitID = mu.UnitID LEFT JOIN Medicine_Category mc ON m.CategoryID = mc.CategoryID LEFT JOIN (SELECT MedicineID, SUM(Quantity) as TotalStock FROM Warehouse_Stocks GROUP BY MedicineID) ws ON m.MedicineID = ws.MedicineID WHERE m.IsActive = 1 ORDER BY m.ProductName');
+        const result = await sql.query('SELECT m.MedicineID, m.ProductName, m.GenericName, m.BrandName, m.Dosage, m.Form, m.Description, m.UnitID, mu.UnitName, m.CategoryID, mc.CategoryName, ISNULL(ws.TotalStock, 0) as TotalStock FROM Medicines m JOIN Medicine_Unit mu ON m.UnitID = mu.UnitID LEFT JOIN Medicine_Category mc ON m.CategoryID = mc.CategoryID LEFT JOIN Warehouse_Medicines wm ON m.MedicineID = wm.MedicineID LEFT JOIN (SELECT MedicineID, SUM(Quantity) as TotalStock FROM Warehouse_Stocks GROUP BY MedicineID) ws ON m.MedicineID = ws.MedicineID WHERE m.IsActive = 1 AND ISNULL(wm.IsDeleted, 0) = 0 AND ISNULL(wm.IsActive, 1) = 1 AND ISNULL(wm.Status, \'Active\') = \'Active\' ORDER BY m.ProductName');
         res.json(result.recordset);
     } catch (err) { res.status(500).json({ success: false, message: 'Database error' }); }
 });
@@ -1816,6 +1910,15 @@ app.delete('/api/warehouse/suppliers/:id', async (req, res) => {
 app.get('/api/warehouse/medicines', async (req, res) => {
     try {
         await sql.connect(config);
+        const activeOnly = String(req.query.activeOnly || '').toLowerCase() === 'true';
+        const statusFilter = String(req.query.status || '').toLowerCase().trim();
+        let extraWhere = '';
+        if (activeOnly || statusFilter === 'active') {
+            extraWhere = " AND ISNULL(m.IsActive, 1) = 1 AND m.Status = 'Active'";
+        } else if (statusFilter === 'inactive') {
+            extraWhere = " AND (ISNULL(m.IsActive, 1) = 0 OR m.Status <> 'Active')";
+        }
+
         const result = await sql.query(`
             SELECT 
                 m.MedicineID as id,
@@ -1848,6 +1951,14 @@ app.get('/api/warehouse/medicines', async (req, res) => {
                 m.MedicineImage as medicineImage,
                 m.InternalReferenceNumber as internalReferenceNumber,
                 m.Status as status,
+                ISNULL(m.IsActive, CASE WHEN LOWER(ISNULL(m.Status, 'Active')) = 'active' THEN 1 ELSE 0 END) as isActive,
+                m.DeactivatedAt as deactivatedAt,
+                m.DeactivationReason as deactivationReason,
+                m.DeactivationRemarks as deactivationRemarks,
+                du.FullName as deactivatedByName,
+                m.ReactivatedAt as reactivatedAt,
+                m.ReactivationReason as reactivationReason,
+                ru.FullName as reactivatedByName,
                 m.MinimumStock as minimumStock,
                 m.MaximumStock as maximumStock,
                 m.ReorderLevel as reorderLevel,
@@ -1861,20 +1972,47 @@ app.get('/api/warehouse/medicines', async (req, res) => {
                 usr.Username as createdBy,
                 m.ModifiedDate as modifiedAt,
                 usrm.Username as modifiedBy,
-                m.IsDeleted
+                m.IsDeleted,
+                ap.ProcurementPriceID as activeProcurementPriceId,
+                ap.UnitCost as activeUnitCost,
+                ap.NormalizedBaseUnitCost as activeNormalizedBaseUnitCost,
+                ap.UnitID as activePurchasingUnitId,
+                apu.UnitName as activePurchasingUnitName,
+                ap.UnitConversionFactor as activeUnitConversionFactor,
+                aps.SupplierName as activePriceSupplierName,
+                ap.ProcurementReference as activeProcurementReference,
+                ap.EffectiveFrom as activeEffectiveFrom,
+                ap.EffectiveTo as activeEffectiveTo,
+                ap.Status as activePriceStatus
             FROM Warehouse_Medicines m
             LEFT JOIN Warehouse_MedicineCategories c ON m.CategoryID = c.CategoryID
             LEFT JOIN Warehouse_MedicineUnits u ON m.BaseUnitID = u.UnitID
             LEFT JOIN Warehouse_Suppliers s ON m.SupplierID = s.SupplierID
             LEFT JOIN Users usr ON m.CreatedBy = usr.UserID
             LEFT JOIN Users usrm ON m.ModifiedBy = usrm.UserID
-            WHERE m.IsDeleted = 0
+            LEFT JOIN Users du ON m.DeactivatedBy = du.UserID
+            LEFT JOIN Users ru ON m.ReactivatedBy = ru.UserID
+            OUTER APPLY (
+                SELECT TOP 1 pp.*
+                FROM Medicine_ProcurementPrices pp
+                WHERE pp.MedicineID = m.MedicineID
+                  AND pp.IsDeleted = 0
+                  AND pp.Status = 'Active'
+                  AND pp.EffectiveFrom <= CAST(SYSUTCDATETIME() AS DATE)
+                  AND (pp.EffectiveTo IS NULL OR pp.EffectiveTo >= CAST(SYSUTCDATETIME() AS DATE))
+                ORDER BY CASE WHEN pp.SupplierID IS NULL THEN 1 ELSE 0 END ASC, pp.EffectiveFrom DESC, pp.ProcurementPriceID DESC
+            ) ap
+            LEFT JOIN Warehouse_MedicineUnits apu ON ap.UnitID = apu.UnitID
+            LEFT JOIN Warehouse_Suppliers aps ON ap.SupplierID = aps.SupplierID
+            WHERE m.IsDeleted = 0 ${extraWhere}
             ORDER BY m.GenericName, m.BrandName
         `);
         
         const medicines = result.recordset.map(r => ({
             ...r,
             id: String(r.id),
+            isActive: Boolean(r.isActive),
+            status: Boolean(r.isActive) && String(r.status || '').toLowerCase() === 'active' ? 'Active' : (r.status === 'Active' ? 'Inactive' : (r.status || 'Inactive')),
             categoryId: r.categoryId ? String(r.categoryId) : undefined,
             unitId: r.unitId ? String(r.unitId) : undefined,
             supplierId: r.supplierId ? String(r.supplierId) : undefined,
@@ -1985,6 +2123,20 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
     const data = req.body;
     try {
         await sql.connect(config);
+
+        const currentRes = await new sql.Request()
+            .input('id', sql.INT, id)
+            .query('SELECT MedicineID, Status, ISNULL(IsActive, 1) AS IsActive FROM Warehouse_Medicines WHERE MedicineID = @id AND IsDeleted = 0');
+        if (currentRes.recordset.length === 0) {
+            return res.status(404).json({ success: false, message: 'Medicine not found' });
+        }
+        const currentMed = currentRes.recordset[0];
+        if (data.status && String(data.status).trim().toLowerCase() !== String(currentMed.Status || '').trim().toLowerCase()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Medicine Active/Inactive status transitions must be performed via /deactivate or /reactivate with full audit reason.'
+            });
+        }
         
         const productName = `${data.genericName} ${data.brandName || ''} ${data.strength || ''} ${data.dosageForm || ''}`.trim().replace(/\s+/g, ' ');
         const check = await sql.query(`SELECT * FROM Warehouse_Medicines WHERE ProductName = '${productName.replace(/'/g, "''")}' AND MedicineID != ${id} AND IsDeleted = 0`);
@@ -2020,7 +2172,6 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
         request.input('barcode', sql.NVARCHAR, data.barcode || null);
         request.input('qrCode', sql.NVARCHAR, data.qrCode || null);
         request.input('internalReferenceNumber', sql.NVARCHAR, data.internalReferenceNumber || null);
-        request.input('status', sql.NVARCHAR, data.status || 'Active');
         
         request.input('minimumStock', sql.INT, data.minimumStock || 0);
         request.input('maximumStock', sql.INT, data.maximumStock || null);
@@ -2032,7 +2183,7 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
         request.input('trackBatchNumbers', sql.BIT, data.trackBatchNumbers ? 1 : 0);
         request.input('trackExpirationDates', sql.BIT, data.trackExpirationDates ? 1 : 0);
         
-        request.input('modifiedBy', sql.INT, 1);
+        request.input('modifiedBy', sql.INT, getAuthUserId(req) || 1);
 
         const result = await request.query(`
             UPDATE Warehouse_Medicines
@@ -2045,7 +2196,7 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
                 HighAlertMedication = @highAlertMedication, LASA = @lasa, EssentialMedicine = @essentialMedicine,
                 CategoryID = @categoryId, BaseUnitID = @unitId, SupplierID = @supplierId,
                 Manufacturer = @manufacturer, CountryOfOrigin = @countryOfOrigin,
-                Barcode = @barcode, QRCode = @qrCode, InternalReferenceNumber = @internalReferenceNumber, Status = @status,
+                Barcode = @barcode, QRCode = @qrCode, InternalReferenceNumber = @internalReferenceNumber,
                 MinimumStock = @minimumStock, MaximumStock = @maximumStock, ReorderLevel = @reorderLevel,
                 ReorderQuantity = @reorderQuantity, ShelfLifeMonths = @shelfLifeMonths,
                 FEFOEnabled = @fefoEnabled, AllowNegativeStock = @allowNegativeStock,
@@ -2056,7 +2207,7 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
         `);
 
         if (result.recordset.length === 0) return res.status(404).json({ success: false, message: 'Medicine not found' });
-        res.json({ ...data, id, productName });
+        res.json({ ...data, id, productName, status: currentMed.Status, isActive: Boolean(currentMed.IsActive) });
     } catch (err) {
         console.error('ERROR:', err);
         res.status(500).json({ success: false, message: 'Database error' });
@@ -2064,25 +2215,354 @@ app.put('/api/warehouse/medicines/:id', async (req, res) => {
 });
 
 app.delete('/api/warehouse/medicines/:id', async (req, res) => {
-    const { id } = req.params;
-    try {
-        await sql.connect(config);
-        const request = new sql.Request();
-        request.input('id', sql.INT, id);
-        request.input('deletedBy', sql.INT, 1);
+    return res.status(400).json({
+        success: false,
+        error: 'Deleting medicines is disabled to preserve clinical, inventory, and procurement history. Use Deactivate Medicine instead.',
+        message: 'Deleting medicines is disabled to preserve clinical, inventory, and procurement history. Use Deactivate Medicine instead.'
+    });
+});
 
-        await request.query(`
-            UPDATE Warehouse_Medicines
-            SET IsDeleted = 1, DeletedBy = @deletedBy, DeletedDate = SYSUTCDATETIME()
-            WHERE MedicineID = @id
-        `);
-        res.json({ success: true, message: 'Medicine deleted successfully' });
+// Medicine Lifecycle Management Endpoints (Impact Inspection, Deactivate, Reactivate, Status Audit)
+app.get('/api/warehouse/medicines/:id/impact', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const actorUserId = getAuthUserId(req);
+        if (!actorUserId) return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+        await ProcurementPriceService.verifyWarehouseAccess(pool, actorUserId, false);
+        const result = await MedicineLifecycleService.getOperationalImpact(pool, req.params.id);
+        res.json(result);
     } catch (err) {
-        console.error('ERROR:', err);
-        res.status(500).json({ success: false, message: 'Database error' });
+        res.status(err.statusCode || 500).json({ error: err.message });
     }
 });
 
+app.get('/api/warehouse/medicines/:id/status-history', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const actorUserId = getAuthUserId(req);
+        if (!actorUserId) return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+        await ProcurementPriceService.verifyWarehouseAccess(pool, actorUserId, false);
+        const result = await MedicineLifecycleService.getStatusHistory(pool, req.params.id);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/medicines/:id/deactivate', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const adminUserId = getAuthUserId(req);
+        if (!adminUserId) return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+        const result = await MedicineLifecycleService.deactivateMedicine(pool, adminUserId, req.params.id, req.body || {});
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/medicines/:id/reactivate', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const adminUserId = getAuthUserId(req);
+        if (!adminUserId) return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+        const result = await MedicineLifecycleService.reactivateMedicine(pool, adminUserId, req.params.id, req.body || {});
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+
+
+// ============================================================================
+// MEDICINE PROCUREMENT PRICE MANAGEMENT & AUTO-PRICING ENDPOINTS
+// ============================================================================
+
+app.get('/api/warehouse/procurement-prices', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const result = await ProcurementPriceService.getProcurementPricesDashboard(pool, req.query);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.get('/api/warehouse/procurement-prices/applicable', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const result = await ProcurementPriceService.resolveApplicablePrice(pool, {
+            medicineId: req.query.medicineId,
+            unitId: req.query.unitId || null,
+            supplierId: req.query.supplierId || null,
+            procurementReference: req.query.procurementReference || null,
+            effectiveDate: req.query.effectiveDate || null
+        });
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.get('/api/warehouse/procurement-prices/reports', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const result = await ProcurementPriceService.getProcurementReports(pool, req.query);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.get('/api/warehouse/procurement-prices/:medicineId/history', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const result = await ProcurementPriceService.getMedicineHistory(pool, req.params.medicineId);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.get('/api/warehouse/procurement-prices/:medicineId', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const [history, applicable] = await Promise.all([
+            ProcurementPriceService.getMedicineHistory(pool, req.params.medicineId),
+            ProcurementPriceService.resolveApplicablePrice(pool, {
+                medicineId: req.params.medicineId,
+                unitId: req.query.unitId || null,
+                supplierId: req.query.supplierId || null,
+                effectiveDate: req.query.effectiveDate || null
+            })
+        ]);
+        res.json({ ...history, applicable });
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/procurement-prices', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const actorUserId = getAuthUserId(req);
+        const result = await ProcurementPriceService.createPrice(pool, actorUserId, req.body);
+        res.status(201).json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+app.put('/api/warehouse/procurement-prices/:id', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const actorUserId = getAuthUserId(req);
+        const result = await ProcurementPriceService.updatePrice(pool, actorUserId, req.params.id, req.body);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/procurement-prices/:id/submit', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const actorUserId = getAuthUserId(req);
+        const result = await ProcurementPriceService.submitPrice(pool, actorUserId, req.params.id);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/procurement-prices/:id/approve', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const adminUserId = getAuthUserId(req);
+        const result = await ProcurementPriceService.approvePrice(pool, adminUserId, req.params.id, req.body?.remarks || null);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+app.post('/api/warehouse/procurement-prices/:id/reject', async (req, res) => {
+    try {
+        const pool = await sql.connect(config);
+        const adminUserId = getAuthUserId(req);
+        const result = await ProcurementPriceService.rejectPrice(pool, adminUserId, req.params.id, req.body?.rejectionReason || req.body?.reason);
+        res.json(result);
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ error: err.message });
+    }
+});
+
+/**
+ * Shared atomic line-item helper for Delivery Receipt POST & PUT:
+ * - Validates medicine, batch, expiry
+ * - Resolves applicable procurement price / controlled override / missing-price blocking
+ * - Inserts Warehouse_DeliveryReceiptItems with pricing traceability
+ * - Logs DR_OVERRIDE_APPLIED audit entry when overridden
+ * - Posts immutable batch cost snapshot to Warehouse_Inventory & RECEIVING ledger when Status='Received'
+ */
+async function processDeliveryReceiptLineItem(transaction, {
+    drId,
+    refNum,
+    item,
+    supplierId,
+    purchaseOrderNumber,
+    deliveryDateStr,
+    todayStr,
+    isReceiving,
+    actorUserId
+}) {
+    await MedicineLifecycleService.assertMedicineActive(transaction, item.medicineId, 'new Delivery Receipt receiving');
+
+    const medReq = new sql.Request(transaction);
+    medReq.input('medId', sql.INT, item.medicineId);
+    const medRes = await medReq.query('SELECT TrackBatchNumbers, TrackExpirationDates, Status FROM Warehouse_Medicines WHERE MedicineID = @medId');
+    if (medRes.recordset.length === 0) {
+        const err = new Error(`Medicine ID ${item.medicineId} does not exist.`);
+        err.statusCode = 404;
+        throw err;
+    }
+    const medConfig = medRes.recordset[0];
+    if (medConfig.TrackBatchNumbers && (!item.batchNumber || String(item.batchNumber).trim() === '')) {
+        const err = new Error('Batch/Lot Number is mandatory for this medicine.');
+        err.statusCode = 400;
+        throw err;
+    }
+    const normalizedExpiry = item.expiryDate ? String(item.expiryDate).slice(0, 10) : '';
+    if (medConfig.TrackExpirationDates) {
+        if (!normalizedExpiry) {
+            const err = new Error('Expiration Date is mandatory for this medicine.');
+            err.statusCode = 400;
+            throw err;
+        }
+        if (normalizedExpiry < todayStr) {
+            const err = new Error(`Cannot receive already expired stock (Expiry: ${normalizedExpiry}).`);
+            err.statusCode = 400;
+            throw err;
+        }
+    }
+
+    const pricing = await ProcurementPriceService.prepareReceivingItemPricing(transaction, {
+        item,
+        supplierId,
+        procurementReference: purchaseOrderNumber,
+        deliveryDateStr,
+        isReceiving,
+        actorUserId,
+        refNum
+    });
+
+    const itemReq = new sql.Request(transaction);
+    itemReq.input('drId', sql.BIGINT, drId);
+    itemReq.input('medicineId', sql.INT, item.medicineId);
+    itemReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
+    itemReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
+    itemReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
+    itemReq.input('unitCost', sql.DECIMAL(18, 4), pricing.canonicalUnitCost);
+    itemReq.input('quantityReceived', sql.INT, pricing.canonicalQty);
+    itemReq.input('createdBy', sql.INT, actorUserId);
+    itemReq.input('procurementPriceId', sql.BIGINT, pricing.procurementPriceId);
+    itemReq.input('purchasingUnitId', sql.INT, pricing.purchasingUnitId);
+    itemReq.input('unitConvFactor', sql.DECIMAL(18, 4), pricing.unitConversionFactor);
+    itemReq.input('originalUnitCost', sql.DECIMAL(18, 4), pricing.originalUnitCost);
+    itemReq.input('priceSource', sql.NVARCHAR(40), pricing.priceSource);
+    itemReq.input('overrideReason', sql.NVARCHAR(500), pricing.priceOverrideReason);
+    itemReq.input('overriddenBy', sql.INT, pricing.priceOverriddenBy);
+
+    const itemInsert = await itemReq.query(`
+        INSERT INTO Warehouse_DeliveryReceiptItems (
+            DeliveryReceiptID, MedicineID, BatchNumber, LotNumber, ExpiryDate,
+            UnitCost, QuantityReceived, QuantityAccepted, QuantityRejected,
+            ProcurementPriceID, PurchasingUnitID, UnitConversionFactor, OriginalUnitCost,
+            PriceSource, PriceOverrideReason, PriceOverriddenBy, PriceOverriddenAt,
+            CreatedBy, CreatedDate
+        )
+        OUTPUT INSERTED.DeliveryReceiptItemID as drItemId
+        VALUES (
+            @drId, @medicineId, @batchNumber, @lotNumber, @expiryDate,
+            @unitCost, @quantityReceived, @quantityReceived, 0,
+            @procurementPriceId, @purchasingUnitId, @unitConvFactor, @originalUnitCost,
+            @priceSource, @overrideReason, @overriddenBy, ${pricing.priceOverriddenBy ? 'SYSUTCDATETIME()' : 'NULL'},
+            @createdBy, SYSUTCDATETIME()
+        )
+    `);
+
+    if (pricing.priceSource === 'MANUAL_OVERRIDE') {
+        await ProcurementPriceService.logAudit(transaction, {
+            procurementPriceId: pricing.procurementPriceId,
+            medicineId: item.medicineId,
+            eventType: 'DR_OVERRIDE_APPLIED',
+            previousUnitCost: pricing.originalUnitCost,
+            newUnitCost: pricing.canonicalUnitCost,
+            procurementReference: pricing.procurementReference,
+            deliveryReceiptId: drId,
+            referenceDocument: refNum || `DR-${drId}`,
+            reason: pricing.priceOverrideReason,
+            performedByUserId: actorUserId
+        });
+    }
+
+    if (isReceiving) {
+        const drItemId = itemInsert.recordset[0].drItemId;
+        const invReq = new sql.Request(transaction);
+        invReq.input('locationId', sql.INT, 1);
+        invReq.input('medicineId', sql.INT, item.medicineId);
+        invReq.input('sourceDrItemId', sql.BIGINT, drItemId);
+        invReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
+        invReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
+        invReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
+        invReq.input('unitCost', sql.DECIMAL(18, 4), pricing.canonicalUnitCost);
+        invReq.input('qty', sql.INT, pricing.canonicalQty);
+        invReq.input('createdBy', sql.INT, actorUserId);
+        invReq.input('procurementPriceId', sql.BIGINT, pricing.procurementPriceId);
+        invReq.input('priceSource', sql.NVARCHAR(40), pricing.priceSource);
+
+        const invInsert = await invReq.query(`
+            INSERT INTO Warehouse_Inventory (
+                LocationID, MedicineID, SourceDeliveryReceiptItemID,
+                BatchNumber, LotNumber, ExpiryDate, UnitCost,
+                QuantityReceived, QuantityAvailable, Status,
+                ProcurementPriceID, PriceSource,
+                CreatedBy, CreatedDate
+            )
+            OUTPUT INSERTED.InventoryID as invId
+            VALUES (
+                @locationId, @medicineId, @sourceDrItemId,
+                @batchNumber, @lotNumber, @expiryDate, @unitCost,
+                @qty, @qty, 'Active',
+                @procurementPriceId, @priceSource,
+                @createdBy, SYSUTCDATETIME()
+            )
+        `);
+        const invId = invInsert.recordset[0].invId;
+
+        const txReq = new sql.Request(transaction);
+        txReq.input('invId', sql.BIGINT, invId);
+        txReq.input('locationId', sql.INT, 1);
+        txReq.input('medicineId', sql.INT, item.medicineId);
+        txReq.input('refId', sql.BIGINT, drId);
+        txReq.input('qty', sql.INT, pricing.canonicalQty);
+        txReq.input('unitCost', sql.DECIMAL(18, 4), pricing.canonicalUnitCost);
+        txReq.input('totalCost', sql.DECIMAL(18, 4), Number((pricing.canonicalUnitCost * pricing.canonicalQty).toFixed(4)));
+        txReq.input('createdBy', sql.INT, actorUserId);
+        txReq.input('remarks', sql.NVARCHAR(500), pricing.priceSource === 'MANUAL_OVERRIDE' ? `Price Override: ${pricing.priceOverrideReason}` : `Procurement Price Ref: ${pricing.procurementReference || 'Approved'}`);
+
+        await txReq.query(`
+            INSERT INTO Warehouse_InventoryTransactions (
+                InventoryID, LocationID, MedicineID, TransactionType, ReferenceDocument, ReferenceID,
+                Quantity, UnitCost, TotalCost, Remarks, CreatedBy, CreatedDate
+            ) VALUES (
+                @invId, @locationId, @medicineId, 'RECEIVING', 'DR', @refId,
+                @qty, @unitCost, @totalCost, @remarks, @createdBy, SYSUTCDATETIME()
+            )
+        `);
+    }
+}
 
 app.get('/api/warehouse/delivery-receipts', async (req, res) => {
     try {
@@ -2123,7 +2603,13 @@ app.get('/api/warehouse/delivery-receipts', async (req, res) => {
                 i.LotNumber as lotNumber,
                 i.ExpiryDate as expiryDate,
                 i.UnitCost as unitCost,
-                i.QuantityReceived as quantityReceived
+                i.QuantityReceived as quantityReceived,
+                i.ProcurementPriceID as procurementPriceId,
+                i.PurchasingUnitID as purchasingUnitId,
+                i.UnitConversionFactor as unitConversionFactor,
+                i.OriginalUnitCost as originalUnitCost,
+                i.PriceSource as priceSource,
+                i.PriceOverrideReason as priceOverrideReason
             FROM Warehouse_DeliveryReceiptItems i
             LEFT JOIN Warehouse_Medicines m ON i.MedicineID = m.MedicineID
             WHERE i.IsDeleted = 0
@@ -2202,7 +2688,13 @@ app.get('/api/warehouse/delivery-receipts/:id', async (req, res) => {
                 i.LotNumber as lotNumber,
                 i.ExpiryDate as expiryDate,
                 i.UnitCost as unitCost,
-                i.QuantityReceived as quantityReceived
+                i.QuantityReceived as quantityReceived,
+                i.ProcurementPriceID as procurementPriceId,
+                i.PurchasingUnitID as purchasingUnitId,
+                i.UnitConversionFactor as unitConversionFactor,
+                i.OriginalUnitCost as originalUnitCost,
+                i.PriceSource as priceSource,
+                i.PriceOverrideReason as priceOverrideReason
             FROM Warehouse_DeliveryReceiptItems i
             LEFT JOIN Warehouse_Medicines m ON i.MedicineID = m.MedicineID
             WHERE i.DeliveryReceiptID = @id AND i.IsDeleted = 0
@@ -2243,6 +2735,7 @@ app.post('/api/warehouse/delivery-receipts', async (req, res) => {
         transaction = new sql.Transaction(pool);
         await transaction.begin();
         
+        const actorUserId = getAuthUserId(req) || 1;
         const request = new sql.Request(transaction);
         request.input('supplierId', sql.INT, data.supplierId);
         request.input('purchaseOrderNumber', sql.NVARCHAR, data.purchaseOrderNumber || null);
@@ -2252,13 +2745,14 @@ app.post('/api/warehouse/delivery-receipts', async (req, res) => {
         const initialStatus = data.status === 'Received' ? 'Received' : 'Draft';
         const now = new Date();
         const todayStr = now.toISOString().slice(0, 10);
+        const deliveryDateStr = data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : todayStr;
 
         request.input('receivingLocationId', sql.INT, 1); // Main Warehouse
-        request.input('deliveryDate', sql.DATE, data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : todayStr);
+        request.input('deliveryDate', sql.DATE, deliveryDateStr);
         request.input('status', sql.NVARCHAR, initialStatus);
         request.input('remarks', sql.NVARCHAR, data.remarks || null);
-        request.input('createdBy', sql.INT, 1);
-        request.input('receivedBy', sql.INT, initialStatus === 'Received' ? 1 : null);
+        request.input('createdBy', sql.INT, actorUserId);
+        request.input('receivedBy', sql.INT, initialStatus === 'Received' ? actorUserId : null);
 
         // Lock table to prevent concurrent duplicate submissions & reference number collisions
         const dupCheckRes = await request.query(`
@@ -2306,116 +2800,36 @@ app.post('/api/warehouse/delivery-receipts', async (req, res) => {
         
         if (data.items && data.items.length > 0) {
             for (const item of data.items) {
-                if (Number(item.quantityReceived) <= 0) {
-                    throw new Error("Quantity received must be greater than zero.");
-                }
-
-                // Medicine validation
-                const medReq = new sql.Request(transaction);
-                medReq.input('medId', sql.INT, item.medicineId);
-                const medRes = await medReq.query('SELECT TrackBatchNumbers, TrackExpirationDates, Status FROM Warehouse_Medicines WHERE MedicineID = @medId');
-                if (medRes.recordset.length === 0) {
-                    throw new Error(`Medicine ID ${item.medicineId} does not exist.`);
-                }
-                const medConfig = medRes.recordset[0];
-                if (medConfig.TrackBatchNumbers && (!item.batchNumber || item.batchNumber.trim() === '')) {
-                    throw new Error(`Batch/Lot Number is mandatory for this medicine.`);
-                }
-                const normalizedExpiry = item.expiryDate ? String(item.expiryDate).slice(0, 10) : '';
-                if (medConfig.TrackExpirationDates) {
-                    if (!normalizedExpiry) {
-                        throw new Error(`Expiration Date is mandatory for this medicine.`);
-                    }
-                    if (normalizedExpiry < todayStr) {
-                        throw new Error(`Cannot receive already expired stock (Expiry: ${normalizedExpiry}).`);
-                    }
-                }
-
-                const itemReq = new sql.Request(transaction);
-                itemReq.input('drId', sql.BIGINT, drId);
-                itemReq.input('medicineId', sql.INT, item.medicineId);
-                itemReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
-                itemReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
-                itemReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
-                itemReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                itemReq.input('quantityReceived', sql.INT, item.quantityReceived);
-                itemReq.input('createdBy', sql.INT, 1);
-                
-                const itemInsert = await itemReq.query(`
-                    INSERT INTO Warehouse_DeliveryReceiptItems (
-                        DeliveryReceiptID, MedicineID, BatchNumber, LotNumber, ExpiryDate,
-                        UnitCost, QuantityReceived, QuantityAccepted, QuantityRejected,
-                        CreatedBy, CreatedDate
-                    )
-                    OUTPUT INSERTED.DeliveryReceiptItemID as drItemId
-                    VALUES (
-                        @drId, @medicineId, @batchNumber, @lotNumber, @expiryDate,
-                        @unitCost, @quantityReceived, @quantityReceived, 0,
-                        @createdBy, SYSUTCDATETIME()
-                    )
-                `);
-
-                // If posted as Received directly, create inventory batch & ledger entry
-                if (initialStatus === 'Received') {
-                    const drItemId = itemInsert.recordset[0].drItemId;
-                    const invReq = new sql.Request(transaction);
-                    invReq.input('locationId', sql.INT, 1);
-                    invReq.input('medicineId', sql.INT, item.medicineId);
-                    invReq.input('sourceDrItemId', sql.BIGINT, drItemId);
-                    invReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
-                    invReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
-                    invReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
-                    invReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                    invReq.input('qty', sql.INT, item.quantityReceived);
-                    invReq.input('createdBy', sql.INT, 1);
-                    
-                    const invInsert = await invReq.query(`
-                        INSERT INTO Warehouse_Inventory (
-                            LocationID, MedicineID, SourceDeliveryReceiptItemID,
-                            BatchNumber, LotNumber, ExpiryDate, UnitCost,
-                            QuantityReceived, QuantityAvailable, Status,
-                            CreatedBy, CreatedDate
-                        )
-                        OUTPUT INSERTED.InventoryID as invId
-                        VALUES (
-                            @locationId, @medicineId, @sourceDrItemId,
-                            @batchNumber, @lotNumber, @expiryDate, @unitCost,
-                            @qty, @qty, 'Active',
-                            @createdBy, SYSUTCDATETIME()
-                        )
-                    `);
-                    const invId = invInsert.recordset[0].invId;
-
-                    // Transaction Log
-                    const txReq = new sql.Request(transaction);
-                    txReq.input('invId', sql.BIGINT, invId);
-                    txReq.input('locationId', sql.INT, 1);
-                    txReq.input('medicineId', sql.INT, item.medicineId);
-                    txReq.input('refId', sql.BIGINT, drId);
-                    txReq.input('qty', sql.INT, item.quantityReceived);
-                    txReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                    txReq.input('totalCost', sql.DECIMAL(18,4), (item.unitCost || 0) * item.quantityReceived);
-                    txReq.input('createdBy', sql.INT, 1);
-                    
-                    await txReq.query(`
-                        INSERT INTO Warehouse_InventoryTransactions (
-                            InventoryID, LocationID, MedicineID, TransactionType, ReferenceDocument, ReferenceID,
-                            Quantity, UnitCost, TotalCost, CreatedBy, CreatedDate
-                        ) VALUES (
-                            @invId, @locationId, @medicineId, 'RECEIVING', 'DR', @refId,
-                            @qty, @unitCost, @totalCost, @createdBy, SYSUTCDATETIME()
-                        )
-                    `);
-                }
+                await processDeliveryReceiptLineItem(transaction, {
+                    drId,
+                    refNum,
+                    item,
+                    supplierId: data.supplierId || null,
+                    purchaseOrderNumber: data.purchaseOrderNumber || null,
+                    deliveryDateStr,
+                    todayStr,
+                    isReceiving: initialStatus === 'Received',
+                    actorUserId
+                });
             }
         }
-        
+
+        let replenishedRequests = [];
+        if (initialStatus === 'Received' && Array.isArray(data.items) && data.items.length > 0) {
+            replenishedRequests = await StockRequestService.recheckReplenishmentForMedicines(
+                transaction,
+                data.items.map(i => i.medicineId),
+                1,
+                refNum
+            );
+        }
+
         await transaction.commit();
-        res.json({ ...data, id: String(drId), referenceNumber: refNum, createdBy: 'System' });
+        res.json({ ...data, id: String(drId), referenceNumber: refNum, createdBy: 'System', replenishedRequests });
     } catch (err) {
         if (transaction) await transaction.rollback();
         console.error('ERROR:', err);
-        res.status(500).json({ success: false, message: err.message || 'Database error' });
+        res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Database error' });
     }
 });
 
@@ -2430,10 +2844,11 @@ app.put('/api/warehouse/delivery-receipts/:id', async (req, res) => {
         transaction = new sql.Transaction(pool);
         await transaction.begin();
 
+        const actorUserId = getAuthUserId(req) || 1;
         const checkReq = new sql.Request(transaction);
         checkReq.input('id', sql.BIGINT, id);
         const drCheck = await checkReq.query(`
-            SELECT Status FROM Warehouse_DeliveryReceipts WITH (UPDLOCK, HOLDLOCK)
+            SELECT Status, ReferenceNumber FROM Warehouse_DeliveryReceipts WITH (UPDLOCK, HOLDLOCK)
             WHERE DeliveryReceiptID = @id AND IsDeleted = 0
         `);
         if (drCheck.recordset.length === 0) {
@@ -2447,18 +2862,20 @@ app.put('/api/warehouse/delivery-receipts/:id', async (req, res) => {
 
         const now = new Date();
         const todayStr = now.toISOString().slice(0, 10);
+        const deliveryDateStr = data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : todayStr;
         const isReceiving = data.status === 'Received';
+        const existingRefNum = drCheck.recordset[0].ReferenceNumber || data.referenceNumber || `DR-${id}`;
         
         const request = new sql.Request(transaction);
         request.input('id', sql.BIGINT, id);
         request.input('supplierId', sql.INT, data.supplierId);
         request.input('purchaseOrderNumber', sql.NVARCHAR, data.purchaseOrderNumber || null);
         request.input('invoiceNumber', sql.NVARCHAR, data.invoiceNumber || null);
-        request.input('deliveryDate', sql.DATE, data.deliveryDate ? String(data.deliveryDate).slice(0, 10) : todayStr);
+        request.input('deliveryDate', sql.DATE, deliveryDateStr);
         request.input('status', sql.NVARCHAR, data.status);
         request.input('remarks', sql.NVARCHAR, data.remarks || null);
-        request.input('modifiedBy', sql.INT, 1);
-        request.input('receivedBy', sql.INT, isReceiving ? 1 : null);
+        request.input('modifiedBy', sql.INT, actorUserId);
+        request.input('receivedBy', sql.INT, isReceiving ? actorUserId : null);
 
         await request.query(`
             UPDATE Warehouse_DeliveryReceipts
@@ -2476,117 +2893,40 @@ app.put('/api/warehouse/delivery-receipts/:id', async (req, res) => {
         
         if (data.items && data.items.length > 0) {
             for (const item of data.items) {
-                if (Number(item.quantityReceived) <= 0) {
-                    throw new Error("Quantity received must be greater than zero.");
-                }
-
-                // Medicine validation
-                const medReq = new sql.Request(transaction);
-                medReq.input('medId', sql.INT, item.medicineId);
-                const medRes = await medReq.query('SELECT TrackBatchNumbers, TrackExpirationDates, Status FROM Warehouse_Medicines WHERE MedicineID = @medId');
-                if (medRes.recordset.length === 0) {
-                    throw new Error(`Medicine ID ${item.medicineId} does not exist.`);
-                }
-                const medConfig = medRes.recordset[0];
-                if (medConfig.TrackBatchNumbers && (!item.batchNumber || item.batchNumber.trim() === '')) {
-                    throw new Error(`Batch/Lot Number is mandatory for this medicine.`);
-                }
-                const normalizedExpiry = item.expiryDate ? String(item.expiryDate).slice(0, 10) : '';
-                if (medConfig.TrackExpirationDates) {
-                    if (!normalizedExpiry) {
-                        throw new Error(`Expiration Date is mandatory for this medicine.`);
-                    }
-                    if (normalizedExpiry < todayStr) {
-                        throw new Error(`Cannot receive already expired stock (Expiry: ${normalizedExpiry}).`);
-                    }
-                }
-
-                const itemReq = new sql.Request(transaction);
-                itemReq.input('drId', sql.BIGINT, id);
-                itemReq.input('medicineId', sql.INT, item.medicineId);
-                itemReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
-                itemReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
-                itemReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
-                itemReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                itemReq.input('quantityReceived', sql.INT, item.quantityReceived);
-                itemReq.input('createdBy', sql.INT, 1);
-                
-                const itemInsert = await itemReq.query(`
-                    INSERT INTO Warehouse_DeliveryReceiptItems (
-                        DeliveryReceiptID, MedicineID, BatchNumber, LotNumber, ExpiryDate,
-                        UnitCost, QuantityReceived, QuantityAccepted, QuantityRejected,
-                        CreatedBy, CreatedDate
-                    )
-                    OUTPUT INSERTED.DeliveryReceiptItemID as drItemId
-                    VALUES (
-                        @drId, @medicineId, @batchNumber, @lotNumber, @expiryDate,
-                        @unitCost, @quantityReceived, @quantityReceived, 0,
-                        @createdBy, SYSUTCDATETIME()
-                    )
-                `);
-                
-                // POSTING LOGIC - If status is Received, push to inventory!
-                if (isReceiving) {
-                    const drItemId = itemInsert.recordset[0].drItemId;
-                    const invReq = new sql.Request(transaction);
-                    invReq.input('locationId', sql.INT, 1);
-                    invReq.input('medicineId', sql.INT, item.medicineId);
-                    invReq.input('sourceDrItemId', sql.BIGINT, drItemId);
-                    invReq.input('batchNumber', sql.NVARCHAR, item.batchNumber || null);
-                    invReq.input('lotNumber', sql.NVARCHAR, item.batchNumber || item.lotNumber || 'N/A');
-                    invReq.input('expiryDate', sql.DATE, normalizedExpiry || '2099-12-31');
-                    invReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                    invReq.input('qty', sql.INT, item.quantityReceived);
-                    invReq.input('createdBy', sql.INT, 1);
-                    
-                    const invInsert = await invReq.query(`
-                        INSERT INTO Warehouse_Inventory (
-                            LocationID, MedicineID, SourceDeliveryReceiptItemID,
-                            BatchNumber, LotNumber, ExpiryDate, UnitCost,
-                            QuantityReceived, QuantityAvailable, Status,
-                            CreatedBy, CreatedDate
-                        )
-                        OUTPUT INSERTED.InventoryID as invId
-                        VALUES (
-                            @locationId, @medicineId, @sourceDrItemId,
-                            @batchNumber, @lotNumber, @expiryDate, @unitCost,
-                            @qty, @qty, 'Active',
-                            @createdBy, SYSUTCDATETIME()
-                        )
-                    `);
-                    
-                    const invId = invInsert.recordset[0].invId;
-                    
-                    // Transaction Log
-                    const txReq = new sql.Request(transaction);
-                    txReq.input('invId', sql.BIGINT, invId);
-                    txReq.input('locationId', sql.INT, 1);
-                    txReq.input('medicineId', sql.INT, item.medicineId);
-                    txReq.input('refId', sql.BIGINT, id);
-                    txReq.input('qty', sql.INT, item.quantityReceived);
-                    txReq.input('unitCost', sql.DECIMAL(18,4), item.unitCost || 0);
-                    txReq.input('totalCost', sql.DECIMAL(18,4), (item.unitCost || 0) * item.quantityReceived);
-                    txReq.input('createdBy', sql.INT, 1);
-                    
-                    await txReq.query(`
-                        INSERT INTO Warehouse_InventoryTransactions (
-                            InventoryID, LocationID, MedicineID, TransactionType, ReferenceDocument, ReferenceID,
-                            Quantity, UnitCost, TotalCost, CreatedBy, CreatedDate
-                        ) VALUES (
-                            @invId, @locationId, @medicineId, 'RECEIVING', 'DR', @refId,
-                            @qty, @unitCost, @totalCost, @createdBy, SYSUTCDATETIME()
-                        )
-                    `);
-                }
+                await processDeliveryReceiptLineItem(transaction, {
+                    drId: id,
+                    refNum: existingRefNum,
+                    item,
+                    supplierId: data.supplierId || null,
+                    purchaseOrderNumber: data.purchaseOrderNumber || null,
+                    deliveryDateStr,
+                    todayStr,
+                    isReceiving,
+                    actorUserId
+                });
             }
         }
-        
+
+        let replenishedRequests = [];
+        if (isReceiving && Array.isArray(data.items) && data.items.length > 0) {
+            replenishedRequests = await StockRequestService.recheckReplenishmentForMedicines(
+                transaction,
+                data.items.map(i => i.medicineId),
+                1,
+                existingRefNum
+            );
+        }
+
         await transaction.commit();
-        res.json({ success: true, message: isReceiving ? 'Delivery Receipt posted and inventory updated.' : 'Delivery Receipt updated.' });
+        res.json({
+            success: true,
+            message: isReceiving ? 'Delivery Receipt posted and inventory updated.' : 'Delivery Receipt updated.',
+            replenishedRequests
+        });
     } catch (err) {
         if (transaction) await transaction.rollback();
         console.error('ERROR:', err);
-        res.status(500).json({ success: false, message: err.message || 'Database error' });
+        res.status(err.statusCode || 500).json({ success: false, message: err.message || 'Database error' });
     }
 });
 
@@ -2644,6 +2984,8 @@ app.get('/api/warehouse/inventory', async (req, res) => {
                 i.QuantityAvailable as quantityAvailable,
                 i.ReservedQuantity as reservedQuantity,
                 i.Status as status,
+                i.ProcurementPriceID as procurementPriceId,
+                i.PriceSource as priceSource,
                 DATEDIFF(day, SYSUTCDATETIME(), i.ExpiryDate) as daysUntilExpiry,
                 i.CreatedDate as createdAt
             FROM Warehouse_Inventory i
@@ -2770,10 +3112,31 @@ app.get('/api/warehouse/notifications', async (req, res) => {
                 END as badgeColor
             FROM Warehouse_StockRequests SR
             LEFT JOIN Warehouse_Locations L ON SR.RequestingLocationID = L.LocationID
-            WHERE SR.IsDeleted = 0 AND SR.Status IN ('Draft', 'Submitted', 'Pending', 'Under Review', 'Approved')
+            WHERE SR.IsDeleted = 0
+              AND UPPER(REPLACE(LTRIM(RTRIM(SR.Status)), ' ', '_')) IN ('DRAFT', 'SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'PARTIALLY_APPROVED', 'AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE', 'APPROVED')
             ORDER BY SR.CreatedDate DESC
         `);
         notifications.push(...srRes.recordset);
+
+        // 1b. Replenishment Arrived Alerts for Awaiting Replenishment / Partial requests
+        const repRes = await pool.request().query(`
+            SELECT TOP 5
+                'rep-' + CAST(A.AuditID as varchar) as id,
+                'replenishment_ready' as type,
+                'Replenishment Arrived: ' + SR.RequestNumber as title,
+                ISNULL(A.Notes, 'New warehouse stock is available for review.') as description,
+                A.CreatedDate as timestamp,
+                'stock-requests' as actionView,
+                'Replenishment' as badge,
+                'blue' as badgeColor
+            FROM Warehouse_StockRequestAudit A
+            JOIN Warehouse_StockRequests SR ON A.StockRequestID = SR.StockRequestID
+            WHERE A.Action = 'REPLENISHMENT_DETECTED'
+              AND SR.IsDeleted = 0
+              AND UPPER(REPLACE(LTRIM(RTRIM(SR.Status)), ' ', '_')) IN ('AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE', 'PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED')
+            ORDER BY A.CreatedDate DESC
+        `);
+        notifications.push(...repRes.recordset);
 
         // 2. Inbound Delivery Receipts
         const drRes = await pool.request().query(`
@@ -2839,11 +3202,12 @@ app.get('/api/warehouse/stock-requests/kpis', async (req, res) => {
                 COUNT(*) AS totalRequests,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('SUBMITTED', 'PENDING', 'UNDER_REVIEW') THEN 1 ELSE 0 END), 0) AS pendingReview,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) = 'UNDER_REVIEW' THEN 1 ELSE 0 END), 0) AS underReview,
+                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE') THEN 1 ELSE 0 END), 0) AS awaitingReplenishment,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('APPROVED', 'READY_FOR_FULFILLMENT') THEN 1 ELSE 0 END), 0) AS approved,
-                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('APPROVED', 'READY_FOR_FULFILLMENT', 'STOCK_UNAVAILABLE') THEN 1 ELSE 0 END), 0) AS approvedReserved,
-                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) = 'STOCK_UNAVAILABLE' THEN 1 ELSE 0 END), 0) AS stockUnavailable,
+                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('APPROVED', 'READY_FOR_FULFILLMENT') THEN 1 ELSE 0 END), 0) AS approvedReserved,
+                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE') THEN 1 ELSE 0 END), 0) AS stockUnavailable,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED', 'PARTIALLY_RECEIVED') THEN 1 ELSE 0 END), 0) AS partiallyApproved,
-                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('APPROVED', 'PARTIALLY_APPROVED', 'STOCK_UNAVAILABLE', 'READY_FOR_FULFILLMENT', 'PARTIALLY_FULFILLED') THEN 1 ELSE 0 END), 0) AS awaitingIssuance,
+                ISNULL(SUM(CASE WHEN UPPER(REPLACE(Status, ' ', '_')) IN ('APPROVED', 'PARTIALLY_APPROVED', 'READY_FOR_FULFILLMENT', 'PARTIALLY_FULFILLED') THEN 1 ELSE 0 END), 0) AS awaitingIssuance,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(SR.Status, ' ', '_')) IN ('ISSUED', 'IN_TRANSIT') OR IssuedDist.ReferenceStockRequestID IS NOT NULL THEN 1 ELSE 0 END), 0) AS inTransit,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(SR.Status, ' ', '_')) IN ('RECEIVED', 'PARTIALLY_RECEIVED') THEN 1 ELSE 0 END), 0) AS received,
                 ISNULL(SUM(CASE WHEN UPPER(REPLACE(SR.Status, ' ', '_')) IN ('COMPLETED', 'FULFILLED', 'RECEIVED') THEN 1 ELSE 0 END), 0) AS completed,
@@ -2916,16 +3280,16 @@ app.post('/api/warehouse/stock-requests/:id/reject', async (req, res) => {
     }
 });
 
-// POST Warehouse Admin Action: Record Stock Shortage / Mark STOCK_UNAVAILABLE
-app.post('/api/warehouse/stock-requests/:id/shortage', async (req, res) => {
+// POST Warehouse Admin Action: Mark Request Awaiting Replenishment / Log Stock Shortage (no reservation, no deduction)
+app.post(['/api/warehouse/stock-requests/:id/shortage', '/api/warehouse/stock-requests/:id/awaiting-replenishment'], async (req, res) => {
     try {
         const pool = await sql.connect(config);
         const headerUserId = req.headers['x-user-id'] || req.headers['X-User-Id'];
         const userId = Number(headerUserId || req.body.userId || 1);
-        const result = await StockRequestService.recordShortage(pool, req.params.id, userId, req.body);
+        const result = await StockRequestService.markAwaitingReplenishment(pool, req.params.id, userId, req.body);
         res.json(result);
     } catch (err) {
-        console.error('Stock request shortage log error:', err);
+        console.error('Stock request awaiting replenishment error:', err);
         res.status(err.statusCode || 400).json({ success: false, error: err.message });
     }
 });
@@ -2997,6 +3361,18 @@ app.get('/api/warehouse/stock-requests', async (req, res) => {
         res.json(result.recordset);
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// GET stock request full details by numeric ID (matches EntityPage default view endpoint)
+app.get('/api/warehouse/stock-requests/:id', async (req, res, next) => {
+    if (!/^\d+$/.test(String(req.params.id || ''))) return next();
+    try {
+        const pool = await sql.connect(config);
+        const details = await StockRequestService.getStockRequestReviewDetails(pool, req.params.id);
+        res.json(details);
+    } catch (err) {
+        res.status(err.statusCode || (err.message.includes('not found') ? 404 : 500)).json({ error: err.message });
     }
 });
 
@@ -3072,9 +3448,9 @@ app.post('/api/warehouse/stock-requests', async (req, res) => {
                         .input('RequestedQuantity', sql.Int, item.requestedQuantity)
                         .query(`
                             INSERT INTO Warehouse_StockRequestItems (
-                                StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased, CreatedBy, CreatedDate, IsDeleted
+                                StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased, QuantityUnfulfilled, CreatedBy, CreatedDate, IsDeleted
                             ) VALUES (
-                                @StockRequestID, @MedicineID, @RequestedQuantity, @RequestedQuantity, 0, 1, SYSUTCDATETIME(), 0
+                                @StockRequestID, @MedicineID, @RequestedQuantity, 0, 0, 0, 1, SYSUTCDATETIME(), 0
                             )
                         `);
                 }
@@ -3112,8 +3488,8 @@ app.put('/api/warehouse/stock-requests/:id/status', async (req, res) => {
         if (norm === 'CANCELLED') {
             return res.json(await StockRequestService.cancelStockRequest(pool, req.params.id, userId, remarks || rejectionReason || ''));
         }
-        if (norm === 'STOCK_UNAVAILABLE') {
-            return res.json(await StockRequestService.recordShortage(pool, req.params.id, userId, { shortageNotes: remarks || 'Marked stock unavailable', markUnavailable: true }));
+        if (['STOCK_UNAVAILABLE', 'AWAITING_REPLENISHMENT'].includes(norm)) {
+            return res.json(await StockRequestService.markAwaitingReplenishment(pool, req.params.id, userId, { shortageNotes: remarks || 'Awaiting warehouse replenishment' }));
         }
 
         return res.status(400).json({
@@ -3178,13 +3554,13 @@ app.get('/api/warehouse/stock-requests/approved', async (req, res) => {
                 SR.Purpose 
             FROM Warehouse_StockRequests SR
             LEFT JOIN Warehouse_Locations WL ON SR.RequestingLocationID = WL.LocationID
-            WHERE UPPER(REPLACE(SR.Status, ' ', '_')) IN ('APPROVED', 'PARTIALLY_APPROVED', 'RESERVED', 'READY_FOR_ISSUANCE', 'READY_FOR_FULFILLMENT', 'PARTIALLY_FULFILLED', 'STOCK_UNAVAILABLE', 'PARTIALLY_RECEIVED')
+            WHERE UPPER(REPLACE(SR.Status, ' ', '_')) IN ('APPROVED', 'PARTIALLY_APPROVED', 'RESERVED', 'READY_FOR_ISSUANCE', 'READY_FOR_FULFILLMENT', 'PARTIALLY_FULFILLED', 'PARTIALLY_RECEIVED')
               AND SR.IsDeleted = 0
               AND EXISTS (
                   SELECT 1 FROM Warehouse_StockRequestItems SRI
                   WHERE SRI.StockRequestID = SR.StockRequestID
                     AND SRI.IsDeleted = 0
-                    AND ISNULL(SRI.QuantityApproved, SRI.QuantityRequested) > ISNULL(SRI.QuantityReleased, 0)
+                    AND ISNULL(SRI.QuantityApproved, 0) > ISNULL(SRI.QuantityReleased, 0)
               )
             ORDER BY SR.CreatedDate DESC
         `);
@@ -3414,11 +3790,28 @@ app.post('/api/warehouse/distributions', async (req, res) => {
                 const qtyToIssue = Number(item.IssuedQuantity || item.Quantity || 0);
                 if (qtyToIssue <= 0 || !item.InventoryID) continue;
 
-                // Lookup batch unit cost
+                // Lookup batch unit cost & enforce active medicine status for new distributions
                 const costReq = new sql.Request(transaction);
                 costReq.input('invId', sql.BigInt, item.InventoryID);
-                const costRes = await costReq.query('SELECT UnitCost FROM Warehouse_Inventory WHERE InventoryID = @invId');
-                const unitCost = costRes.recordset[0]?.UnitCost || 0;
+                const costRes = await costReq.query(`
+                    SELECT wi.UnitCost, wi.MedicineID, wm.ProductName, wm.Status, ISNULL(wm.IsActive, 1) AS IsActive
+                    FROM Warehouse_Inventory wi
+                    INNER JOIN Warehouse_Medicines wm ON wi.MedicineID = wm.MedicineID
+                    WHERE wi.InventoryID = @invId
+                `);
+                const invRow = costRes.recordset[0];
+                if (!invRow) {
+                    const err = new Error(`Warehouse inventory batch ID ${item.InventoryID} not found.`);
+                    err.statusCode = 404;
+                    throw err;
+                }
+                const medIsActive = Boolean(invRow.IsActive) && String(invRow.Status || '').toLowerCase() === 'active';
+                if (!medIsActive && !Boolean(req.body?.allowInactiveException)) {
+                    const err = new Error(`Medicine '${invRow.ProductName}' is Inactive and is excluded from new stock distributions unless explicitly authorized.`);
+                    err.statusCode = 400;
+                    throw err;
+                }
+                const unitCost = invRow.UnitCost || 0;
 
                 const itemReq = new sql.Request(transaction);
                 itemReq.input('DistributionID', sql.BigInt, distributionId);
@@ -3445,7 +3838,7 @@ app.post('/api/warehouse/distributions', async (req, res) => {
     } catch (err) {
         if (transaction) await transaction.rollback();
         console.error("Create Distribution error:", err);
-        res.status(500).json({ error: err.message });
+        res.status(err.statusCode || 500).json({ error: err.message });
     }
 });
 
@@ -4435,7 +4828,7 @@ app.post('/api/barangay/stock-requests', async (req, res) => {
         res.status(201).json(result);
     } catch (err) {
         console.error('Barangay create stock request error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4450,7 +4843,7 @@ app.get('/api/barangay/stock-requests', async (req, res) => {
         res.json(requests);
     } catch (err) {
         console.error('Barangay get stock requests error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4481,7 +4874,7 @@ app.get('/api/barangay/distributions/incoming', async (req, res) => {
         res.json(incoming);
     } catch (err) {
         console.error('Barangay incoming distributions error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4525,7 +4918,7 @@ app.get('/api/barangay/inventory', async (req, res) => {
         res.json(inventory);
     } catch (err) {
         console.error('Barangay get inventory error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4540,7 +4933,7 @@ app.get('/api/barangay/movements', async (req, res) => {
         res.json(movements);
     } catch (err) {
         console.error('Barangay get movements error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4555,7 +4948,7 @@ app.post('/api/barangay/disburse', async (req, res) => {
         res.status(201).json(result);
     } catch (err) {
         console.error('Barangay disburse medicines error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4570,7 +4963,7 @@ app.get('/api/barangay/disbursements', async (req, res) => {
         res.json(disbursements);
     } catch (err) {
         console.error('Barangay get disbursements error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4585,7 +4978,7 @@ app.get('/api/barangay/disbursements/:id', async (req, res) => {
         res.json(details);
     } catch (err) {
         console.error('Barangay get disbursement details error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });
@@ -4774,7 +5167,7 @@ app.post('/api/barangay/disbursements/:id/reverse', async (req, res) => {
         res.json(result);
     } catch (err) {
         console.error('Reverse disbursement error:', err);
-        const code = (err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400;
+        const code = err.statusCode || ((err.message.includes('Access Denied') || err.message.includes('access denied')) ? 403 : (err.message.includes('inactive') || err.message.includes('not found')) ? 401 : 400);
         res.status(code).json({ error: err.message });
     }
 });

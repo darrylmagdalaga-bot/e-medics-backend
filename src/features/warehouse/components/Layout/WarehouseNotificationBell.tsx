@@ -50,8 +50,12 @@ export function WarehouseNotificationBell({ onNavigate }: WarehouseNotificationB
     setCanScrollDown(scrollTop + clientHeight < scrollHeight - 6);
   };
 
-  const fetchNotifications = async () => {
-    setLoading(true);
+  const fetchNotifications = async (isBackground = false) => {
+    // Cut Render bandwidth by pausing all polling when the browser tab is hidden / minimized
+    if (typeof document !== 'undefined' && document.hidden) {
+      return;
+    }
+    if (!isBackground) setLoading(true);
     try {
       const res = await fetch(`${API_URL}/api/warehouse/notifications`, {
         headers: { 'Bypass-Tunnel-Reminder': 'true' }
@@ -63,15 +67,38 @@ export function WarehouseNotificationBell({ onNavigate }: WarehouseNotificationB
     } catch (err) {
       console.error('Failed to load warehouse notifications:', err);
     } finally {
-      setLoading(false);
+      if (!isBackground) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchNotifications();
-    // Poll notifications every 30 seconds
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
+    // Initial fetch only if tab is currently visible
+    if (typeof document !== 'undefined' && !document.hidden) {
+      fetchNotifications(false);
+    }
+
+    // Poll notifications every 30 seconds only while tab is actively visible
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return; // Tab is idle in background; skip request
+      fetchNotifications(true);
+    }, 30000);
+
+    // Resume polling immediately as soon as the user returns to this tab
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        fetchNotifications(true);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, []);
 
   // Save read IDs
@@ -217,7 +244,7 @@ export function WarehouseNotificationBell({ onNavigate }: WarehouseNotificationB
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={fetchNotifications}
+                  onClick={() => fetchNotifications(false)}
                   disabled={loading}
                   title="Refresh notifications"
                   className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"

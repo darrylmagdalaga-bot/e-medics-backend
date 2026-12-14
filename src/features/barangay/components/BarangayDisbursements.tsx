@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { BarangayDisbursement, BarangayStockLot } from '../types';
 import { submitDisbursement, reverseDisbursement } from '../api';
 import { BarangayVoucherModal } from './BarangayVoucherModal';
+import { BhwSelectDropdown } from './BhwSelectDropdown';
 
 interface BarangayDisbursementsProps {
   userId: number | null;
@@ -503,15 +504,18 @@ export function BarangayDisbursements({
 
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1.5">Health Program / Purpose</label>
-                  <select
+                  <BhwSelectDropdown
                     value={purpose}
-                    onChange={(e: any) => setPurpose(e.target.value)}
-                    className="w-full h-11 sm:h-10 rounded-xl border border-border/70 bg-background px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {COMMON_PROGRAMS.map(prog => (
-                      <option key={prog} value={prog}>{prog}</option>
-                    ))}
-                  </select>
+                    onChange={setPurpose}
+                    searchable
+                    icon={FileText}
+                    placeholder="Select health program or purpose..."
+                    searchPlaceholder="Search health programs..."
+                    options={COMMON_PROGRAMS.map((prog) => ({
+                      value: prog,
+                      label: prog,
+                    }))}
+                  />
                 </div>
               </div>
 
@@ -533,17 +537,7 @@ export function BarangayDisbursements({
                   </Button>
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={medSearch}
-                    onChange={(e) => setMedSearch(e.target.value)}
-                    placeholder="Filter in-stock medicines..."
-                    className="pl-8 h-9 text-xs rounded-xl bg-secondary/40 border-border"
-                  />
-                </div>
-
-                <div className="space-y-3">
+<div className="space-y-3">
                   {disbItems.map((item, idx) => {
                     const selectedInfo = availableStockByMed.get(item.medicineId);
 
@@ -554,21 +548,22 @@ export function BarangayDisbursements({
                             <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">
                               Select In-Stock Medicine
                             </label>
-                            <select
-                              required
-                              value={item.medicineId}
-                              onChange={e => handleItemChange(idx, 'medicineId', Number(e.target.value))}
-                              className="w-full h-11 sm:h-10 rounded-xl border border-border/70 bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                            >
-                              <option value={0}>Select Available Medicine...</option>
-                              {Array.from(availableStockByMed.entries())
-                                .filter(([medId, info]) => medId === item.medicineId || !medSearch.trim() || info.name.toLowerCase().includes(medSearch.toLowerCase()))
-                                .map(([medId, info]) => (
-                                <option key={medId} value={medId}>
-                                  {info.name} (Stock: {info.available} units)
-                                </option>
-                              ))}
-                            </select>
+                            <BhwSelectDropdown
+                              value={item.medicineId ? String(item.medicineId) : ''}
+                              onChange={(val) => handleItemChange(idx, 'medicineId', Number(val) || 0)}
+                              searchable
+                              icon={Pill}
+                              placeholder="Search or select available medicine..."
+                              searchPlaceholder="Search in-stock medicines..."
+                              emptyText="No available non-expired stock matches."
+                              options={Array.from(availableStockByMed.entries()).map(([medId, info]) => ({
+                                value: String(medId),
+                                label: info.name,
+                                subtitle: [info.form, info.dosage].filter(Boolean).join(' • ') || 'Active non-expired FEFO stock',
+                                badge: `${info.available} avail`,
+                                badgeTone: info.available <= 25 ? ('amber' as const) : ('emerald' as const),
+                              }))}
+                            />
                           </div>
 
                           <div className="w-full sm:w-32 flex items-center justify-between sm:justify-start gap-2">
@@ -641,13 +636,13 @@ export function BarangayDisbursements({
                             placeholder="e.g. Take 1 tablet daily with meals"
                             className="h-10 text-xs rounded-xl bg-background"
                           />
-                          <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                             {COMMON_DOSAGES.map(d => (
                               <button
                                 key={d}
                                 type="button"
                                 onClick={() => handleItemChange(idx, 'dosageInstructions', d)}
-                                className="px-2 py-0.5 rounded text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground whitespace-nowrap"
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-medium bg-secondary hover:bg-secondary/80 text-muted-foreground border border-border text-left"
                               >
                                 {d}
                               </button>

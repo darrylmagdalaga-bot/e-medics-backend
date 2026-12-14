@@ -81,6 +81,7 @@ export const PharmacyModule: React.FC<PharmacyModuleProps> = ({
     }, []);
 
     const refreshCounts = useCallback(async () => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         try {
             const [stats, pendingRxs] = await Promise.all([
                 pharmacyApi.getDashboardStats(),

@@ -185,7 +185,7 @@ export function PharmacyMedicineSelector({
             disabled={disabled}
             onKeyDown={handleKeyDown}
             className={cn(
-              "flex min-h-[46px] w-full items-center justify-between rounded-xl border border-input bg-background/95 px-3 py-2 text-xs sm:text-sm text-foreground transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/40 text-left group",
+              "flex min-h-[46px] w-full items-center justify-between rounded-xl border border-input bg-background/95 px-3 py-2 text-xs sm:text-sm text-foreground transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/40 text-left group",
               disabled && "cursor-not-allowed opacity-50 bg-muted/40",
               error && "border-destructive focus:ring-destructive/50",
               isOpen && "ring-2 ring-emerald-500/40 border-emerald-500"
@@ -196,7 +196,7 @@ export function PharmacyMedicineSelector({
               <div className={cn(
                 "w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors",
                 selectedMedicine
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  ? "bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A]"
                   : "bg-muted text-muted-foreground group-hover:text-foreground"
               )}>
                 <Pill className="w-3.5 h-3.5" />
@@ -233,7 +233,7 @@ export function PharmacyMedicineSelector({
                   <span className={cn(
                     "px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1",
                     selectedMedicine.pharmacyStock > 20
-                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                      ? "bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A] border-emerald-500/30"
                       : selectedMedicine.pharmacyStock > 0
                         ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
                         : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
@@ -256,7 +256,7 @@ export function PharmacyMedicineSelector({
                       ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
                       : selectedMedicine.warehouseStock > 0
                         ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                        : "bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/30"
+                        : "bg-slate-500/10 text-muted-foreground border-slate-500/30"
                   )}>
                     <Building2 className="w-2.5 h-2.5" />
                     WH: {selectedMedicine.warehouseStock}
@@ -278,7 +278,7 @@ export function PharmacyMedicineSelector({
 
               <ChevronDown className={cn(
                 "w-4 h-4 text-muted-foreground transition-transform duration-200",
-                isOpen && "rotate-180 text-emerald-500"
+                isOpen && "rotate-180 text-[#009B63] dark:text-[#00E69A]"
               )} />
             </div>
           </button>
@@ -292,7 +292,7 @@ export function PharmacyMedicineSelector({
         >
           {/* Search Header */}
           <div className="p-3 border-b border-border bg-muted/30 flex items-center gap-2">
-            <Search className="w-4 h-4 text-emerald-500 shrink-0 ml-1" />
+            <Search className="w-4 h-4 text-[#009B63] dark:text-[#00E69A] shrink-0 ml-1" />
             <input
               ref={searchInputRef}
               type="text"
@@ -346,14 +346,14 @@ export function PharmacyMedicineSelector({
                 return (
                   <button
                     key={medId}
-                    ref={(el) => (itemRefs.current[idx] = el)}
+                    ref={(el) => { itemRefs.current[idx] = el; }}
                     type="button"
                     disabled={isAlreadyAddedElsewhere}
                     onClick={() => handleSelect(med)}
                     onMouseEnter={() => setHighlightedIndex(idx)}
                     className={cn(
                       "w-full text-left p-2.5 rounded-xl transition-all flex items-start gap-2.5 group cursor-pointer relative",
-                      isSelected && "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/30",
+                      isSelected && "bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A] font-bold border border-emerald-500/30",
                       !isSelected && isHighlighted && "bg-muted/70 text-foreground",
                       !isSelected && !isHighlighted && "text-foreground hover:bg-muted/40",
                       isAlreadyAddedElsewhere && "opacity-45 cursor-not-allowed bg-muted/20"
@@ -362,7 +362,7 @@ export function PharmacyMedicineSelector({
                     <div className={cn(
                       "w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5 transition-colors",
                       isSelected
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-[#009B63] dark:bg-[#00C982] text-white"
                         : "bg-muted text-muted-foreground group-hover:text-foreground"
                     )}>
                       {isSelected ? <Check className="w-3.5 h-3.5" /> : <Pill className="w-3.5 h-3.5" />}
@@ -372,7 +372,7 @@ export function PharmacyMedicineSelector({
                       <div className="flex items-center justify-between gap-1">
                         <span className={cn(
                           "text-xs truncate tracking-tight",
-                          isSelected ? "font-bold text-emerald-600 dark:text-emerald-400" : "font-semibold text-foreground"
+                          isSelected ? "font-bold text-[#009B63] dark:text-[#00E69A]" : "font-semibold text-foreground"
                         )}>
                           {med.productName || med.ProductName}
                         </span>
@@ -394,7 +394,7 @@ export function PharmacyMedicineSelector({
                         <span className={cn(
                           "inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md",
                           med.pharmacyStock > 20
-                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                            ? "bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A]"
                             : med.pharmacyStock > 0
                               ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                               : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
@@ -417,7 +417,7 @@ export function PharmacyMedicineSelector({
                             ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
                             : med.warehouseStock > 0
                               ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                              : "bg-slate-500/10 text-slate-500 dark:text-slate-400"
+                              : "bg-slate-500/10 text-muted-foreground"
                         )}>
                           <Building2 className="w-2.5 h-2.5" />
                           Warehouse: {med.warehouseStock}

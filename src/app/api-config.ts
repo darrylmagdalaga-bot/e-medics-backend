@@ -14,7 +14,13 @@ const getBaseUrl = (): string => {
     return import.meta.env.VITE_API_URL.replace(/\/+$/, '');
   }
 
-  return "http://localhost:5000";
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:5000';
+    }
+    return 'https://e-medics-backend.onrender.com';
+  }
+  return 'http://localhost:5000';
 };
 
 export const API_URL = getBaseUrl();

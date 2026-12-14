@@ -8,6 +8,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { SelectBox } from '../../components/forms/SelectBox';
 import { toast } from 'sonner';
 import { API_URL } from '../../app/api-config';
 
@@ -320,18 +321,18 @@ export function CentralizedReportsHub({ role = 'admin', userId = 1 }: ReportsHub
           {/* Station dropdown */}
           {activeReport !== 'batch-traceability' && (
             <div className="w-full lg:w-56">
-              <select
+              <SelectBox
                 value={locationId}
-                onChange={e => setLocationId(e.target.value)}
-                className="w-full h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-              >
-                <option value="">All Health Stations</option>
-                {stations.map(st => (
-                  <option key={st.LocationID} value={st.LocationID}>
-                    {st.LocationName}
-                  </option>
-                ))}
-              </select>
+                onValueChange={setLocationId}
+                triggerClassName="rounded-xl border-border/60 text-xs"
+                options={[
+                  { value: '', label: 'All Health Stations' },
+                  ...stations.map(st => ({
+                    value: String(st.LocationID),
+                    label: st.LocationName,
+                  })),
+                ]}
+              />
             </div>
           )}
 

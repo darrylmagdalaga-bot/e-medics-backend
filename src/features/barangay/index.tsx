@@ -52,11 +52,11 @@ export function BarangayModule({ userId, role = 'barangay', onLogout }: Barangay
   const [theme, setTheme] = useState<BhwThemePreference>(() => {
     if (typeof window !== 'undefined') {
       const saved =
-        (localStorage.getItem('emedics-theme') as BhwThemePreference | null) ||
+        
         (localStorage.getItem('bhw_theme') as BhwThemePreference | null);
       if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
     }
-    return 'system';
+    return 'dark';
   });
 
   useEffect(() => {
@@ -225,6 +225,7 @@ export function BarangayModule({ userId, role = 'barangay', onLogout }: Barangay
             requests={requests}
             disbursements={disbursements}
             movements={movements}
+            catalogCount={medicines.length}
             onNavigateTab={handleNavigateTab}
             onInspectRequest={handleInspectRequest}
             onRefresh={loadStationData}

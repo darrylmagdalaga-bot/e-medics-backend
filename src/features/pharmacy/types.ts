@@ -85,6 +85,8 @@ export interface PharmacyStockItem {
   Form?: string;
   UnitName?: string;
   Classification?: string;
+  MedicineStatus?: string;
+  MedicineIsActive?: boolean | number;
   Quantity: number;
   InitialQuantity?: number;
   LotNumber: string;
@@ -122,6 +124,7 @@ export interface PharmacyStockRequest {
   RequestingFacility?: string;
   RequestedByUserID: number;
   RequestedByName?: string;
+  ApprovedByName?: string;
   Priority: 'Routine' | 'Urgent' | 'Emergency';
   Purpose: string;
   Remarks?: string;
@@ -259,8 +262,12 @@ export interface StockMovementItem {
   BatchNumber: string;
   LotNumber?: string;
   ExpiryDate: string;
+  ExpirationDate?: string;
+  ProductCode?: string;
   SourceFacility?: string;
+  SourceType?: string;
   DestinationFacility?: string;
+  DestinationType?: string;
   Remarks: string;
   CreatedBy: number;
   CreatedDate: string;

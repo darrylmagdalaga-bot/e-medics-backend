@@ -58,7 +58,7 @@ const columns: Column<any>[] = [
     header: 'Status', 
     accessorKey: 'Status',
     cell: (row) => {
-      let color = 'bg-gray-100 text-gray-800';
+      let color = 'bg-secondary text-muted-foreground border-border';
       if (row.Status === 'Draft') color = 'bg-blue-100 text-blue-800';
       if (row.Status === 'Issued') color = 'bg-green-100 text-green-800';
       if (row.Status === 'Cancelled') color = 'bg-red-100 text-red-800';

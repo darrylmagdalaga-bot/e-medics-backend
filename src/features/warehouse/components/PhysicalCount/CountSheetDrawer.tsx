@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../../../../lib/utils';
 import { CountSessionHeader, CountItem, DISCREPANCY_REASONS } from './types';
@@ -108,7 +109,7 @@ export function CountSheetDrawer({
   const renderStatusBadge = (status: CountSessionHeader['Status']) => {
     switch (status) {
       case 'Draft':
-        return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700"><Clock className="w-3 h-3" /> Draft</span>;
+        return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-muted-foreground border border-border"><Clock className="w-3 h-3" /> Draft</span>;
       case 'In Progress':
         return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800"><RotateCw className="w-3 h-3" /> In Progress</span>;
       case 'Submitted':
@@ -120,7 +121,7 @@ export function CountSheetDrawer({
       case 'Posted':
         return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"><Lock className="w-3 h-3" /> Posted</span>;
       default:
-        return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">{status}</span>;
+        return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-foreground border border-border">{status}</span>;
     }
   };
 
@@ -223,8 +224,8 @@ export function CountSheetDrawer({
 
                 {/* Status Guidance Alerts */}
                 {header.Status === 'Draft' && (
-                  <div className="flex items-center gap-2 p-3 bg-slate-500/10 border border-slate-500/20 rounded-xl text-xs text-slate-700 dark:text-slate-300">
-                    <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                  <div className="flex items-center gap-2 p-3 bg-secondary/70 border border-border rounded-xl text-xs text-muted-foreground">
+                    <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                     <span>This count session is in <strong>Draft</strong>. Enter counted physical quantities and document reasons for any discrepancies.</span>
                   </div>
                 )}
@@ -358,19 +359,17 @@ export function CountSheetDrawer({
                                     <label className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 block mb-1">
                                       Discrepancy Reason (Required for Variance ≠ 0) *
                                     </label>
-                                    <select
+                                    <SelectBox
                                       value={edit.reason}
-                                      onChange={(e) => handleItemChange(item.CountItemID, 'reason', e.target.value)}
-                                      className={cn(
-                                        "w-full h-10 text-xs rounded-xl border bg-background px-3 focus:outline-hidden",
-                                        !edit.reason ? "border-amber-500 text-amber-700 bg-amber-50/50" : "border-border text-foreground"
+                                      onValueChange={(v) => handleItemChange(item.CountItemID, 'reason', v)}
+                                      placeholder="Select Discrepancy Reason..."
+                                      searchable={false}
+                                      triggerClassName={cn(
+                                        "text-xs rounded-xl",
+                                        !edit.reason ? "border-amber-500 text-amber-700 dark:text-amber-300 bg-amber-500/5" : ""
                                       )}
-                                    >
-                                      <option value="">Select Discrepancy Reason...</option>
-                                      {DISCREPANCY_REASONS.map(r => (
-                                        <option key={r} value={r}>{r}</option>
-                                      ))}
-                                    </select>
+                                      options={DISCREPANCY_REASONS.map(r => ({ value: r, label: r }))}
+                                    />
                                   </div>
                                   <Input
                                     placeholder="Add variance explanation / audit note..."
@@ -435,9 +434,9 @@ export function CountSheetDrawer({
                                     <span>Batch: {item.BatchNumber || item.LotNumber || 'N/A'}</span>
                                     <span>•</span>
                                     <span>Exp: {item.ExpiryDate ? new Date(item.ExpiryDate).toLocaleDateString() : 'N/A'}</span>
-                                    {(item.InterveningMovementsCount || item.InterveningMovementsDetected) && (item.InterveningMovementsCount || item.InterveningMovementsDetected) > 0 ? (
+                                    {(item.InterveningMovementsCount ?? item.InterveningMovementsDetected ?? 0) > 0 ? (
                                       <span className="text-amber-600 font-medium">
-                                        ({item.InterveningMovementsCount || item.InterveningMovementsDetected} movement(s) after baseline)
+                                        ({item.InterveningMovementsCount ?? item.InterveningMovementsDetected} movement(s) after baseline)
                                       </span>
                                     ) : null}
                                   </div>
@@ -478,19 +477,17 @@ export function CountSheetDrawer({
                                 <td className="px-3 py-2.5">
                                   {isEditable ? (
                                     hasVariance ? (
-                                      <select
+                                      <SelectBox
                                         value={edit.reason}
-                                        onChange={(e) => handleItemChange(item.CountItemID, 'reason', e.target.value)}
-                                        className={cn(
-                                          "w-full h-8 text-xs rounded-md border bg-background px-2 focus:outline-hidden",
-                                          !edit.reason ? "border-amber-500 text-amber-700 bg-amber-50/50" : "border-border text-foreground"
+                                        onValueChange={(v) => handleItemChange(item.CountItemID, 'reason', v)}
+                                        placeholder="Select Reason (Required)..."
+                                        searchable={false}
+                                        triggerClassName={cn(
+                                          "h-8 text-xs rounded-md",
+                                          !edit.reason ? "border-amber-500 text-amber-700 dark:text-amber-300 bg-amber-500/5" : ""
                                         )}
-                                      >
-                                        <option value="">Select Reason (Required)...</option>
-                                        {DISCREPANCY_REASONS.map(r => (
-                                          <option key={r} value={r}>{r}</option>
-                                        ))}
-                                      </select>
+                                        options={DISCREPANCY_REASONS.map(r => ({ value: r, label: r }))}
+                                      />
                                     ) : (
                                       <span className="text-muted-foreground italic text-[11px]">No variance</span>
                                     )

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   ArrowDownToLine, Package, ShieldCheck, AlertTriangle, 
   CheckCircle2, XCircle, Search, Calendar, Check, X, Info,
-  AlertOctagon, RefreshCw
+  AlertOctagon, RefreshCw, Minus, Plus
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../components/ui/card';
 import { Button } from '../../../components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '../../../components/ui/input';
 import { toast } from 'sonner';
 import { IncomingDistribution, DistributionLineItem } from '../types';
 import { fetchDistributionForReceipt, confirmDistributionReceipt } from '../api';
+import { BhwSelectDropdown } from './BhwSelectDropdown';
 
 interface BarangayReceiveStockProps {
   userId: number | null;
@@ -414,15 +415,15 @@ export function BarangayReceiveStock({
                                 <span>Variance: -{variance} units unreceived. Discrepancy reason required:</span>
                               </div>
 
-                              <select
+                              <BhwSelectDropdown
                                 value={conf.discrepancyReason}
-                                onChange={e => handleReasonChange(item.DistributionItemID, e.target.value)}
-                                className="w-full h-10 rounded-xl border border-amber-500/50 bg-background px-3 text-xs font-semibold text-foreground focus:outline-none"
-                              >
-                                {DISCREPANCY_REASONS.map(r => (
-                                  <option key={r} value={r}>{r}</option>
-                                ))}
-                              </select>
+                                onChange={(val) => handleReasonChange(item.DistributionItemID, val)}
+                                searchable
+                                tone="amber"
+                                icon={AlertTriangle}
+                                searchPlaceholder="Search discrepancy reason..."
+                                options={DISCREPANCY_REASONS.map((r) => ({ value: r, label: r }))}
+                              />
 
                               <Input
                                 value={conf.customNote}

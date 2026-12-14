@@ -1,4 +1,4 @@
-﻿export interface CountSessionHeader {
+export interface CountSessionHeader {
   CountID: string | number;
   CountNumber: string;
   CountDate: string;
@@ -33,6 +33,7 @@ export interface CountItem {
   InventoryID: string | number;
   MedicineID: number;
   MedicineName?: string;
+  ProductName?: string;
   GenericName?: string;
   DosageForm?: string;
   Strength?: string;
@@ -47,6 +48,7 @@ export interface CountItem {
   DiscrepancyReason: string;
   Notes: string;
   InterveningMovementsDetected?: number;
+  InterveningMovementsCount?: number;
   IsAdjusted: boolean;
   AdjustmentTransactionID?: string | number;
 }

@@ -65,11 +65,7 @@ export function Sidebar({
       )}>
         <div className="flex items-center justify-between p-6 h-20 border-b border-border/50 shrink-0">
           <div className="flex items-center gap-3">
-            {BrandIcon && (
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-blue-600 flex items-center justify-center text-white shadow-lg shadow-primary/20">
-                <BrandIcon className="w-6 h-6" />
-              </div>
-            )}
+            <img src="/emedics_logo.png" alt="eMEDICS" className="w-10 h-10 object-contain shrink-0 select-none drop-shadow-[0_4px_12px_rgba(22,184,255,0.35)]" />
             <div>
               <h2 className="text-xl font-bold tracking-tight text-foreground leading-none">{brandName}</h2>
               <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mt-1">{brandSubtitle}</p>

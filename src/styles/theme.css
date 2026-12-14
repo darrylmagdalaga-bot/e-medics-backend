@@ -53,60 +53,510 @@
   --input: #111827;
 }
 
-/* BHW Portal Scoped Adaptive Light & Dark Purple Design System */
+/* BHW Portal Scoped Adaptive Light & Dark Midnight Neon Purple Design System */
 .portal-bhw {
-  --background: #faf8ff;
-  --foreground: #1e1145;
-  --card: #ffffff;
-  --card-foreground: #1e1145;
-  --popover: #ffffff;
-  --popover-foreground: #1e1145;
-  --primary: #6d28d9;
-  --primary-foreground: #ffffff;
-  --secondary: #f3eeff;
-  --secondary-foreground: #1e1145;
-  --muted: #f3eeff;
-  --muted-foreground: #64748b;
-  --accent: #e9d5ff;
-  --accent-foreground: #4c1d95;
-  --border: #e9e1f5;
-  --input: #ffffff;
-  --input-background: #faf8ff;
-  --ring: #6d28d9;
-  --chart-1: #6d28d9;
-  --chart-2: #16a34a;
-  --chart-3: #2563eb;
-  --chart-4: #f59e0b;
-  --chart-5: #dc2626;
-  --bhw-surface-content: #faf8ff;
-  --bhw-surface-soft: #f3eeff;
-  --bhw-nav-active: #e9d5ff;
+  /* Light Mode — Clean Purple Neutral Palette (Section 15) */
+  --background: #F8F6FC;          /* Background Primary */
+  --foreground: #180C25;          /* Text Primary */
+  --card: #FFFFFF;                /* Surface */
+  --card-foreground: #180C25;
+  --popover: #FFFFFF;             /* Surface Elevated */
+  --popover-foreground: #180C25;
+  --surface-elevated: #FFFFFF;
+  --surface-highlight: #EBD5FF;
+  --primary: #8A00D4;             /* Primary */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #7200B8;       /* Primary Hover */
+  --primary-light: #EBD5FF;       /* Primary Light */
+  --bhw-neon-accent: #A100FF;     /* Accent */
+  --secondary: #F1EAF8;           /* Background Secondary */
+  --secondary-foreground: #180C25;
+  --muted: #F1EAF8;
+  --muted-foreground: #514361;    /* Text Secondary */
+  --text-muted: #81728F;          /* Text Muted */
+  --text-disabled: #A396B0;
+  --accent: #EBD5FF;
+  --accent-foreground: #7200B8;
+  --destructive: #FF3864;         /* Danger */
+  --destructive-foreground: #FFFFFF;
+  --border: #E7D9F3;              /* Border */
+  --input: #FFFFFF;
+  --input-background: #F8F6FC;
+  --ring: #8A00D4;                /* Focus Ring */
+
+  /* Semantic Colors */
+  --color-success: #00D6A0;
+  --color-info: #399BFF;
+  --color-warning: #FFB020;
+  --color-danger: #FF3864;
+
+  --bhw-surface-content: #F8F6FC;
+  --bhw-surface-soft: #F1EAF8;
+  --bhw-nav-active: #EBD5FF;
+  --bhw-glow-primary: 0 4px 16px rgba(138, 0, 212, 0.22);
 }
 
 .dark .portal-bhw,
 .portal-bhw.dark {
-  --background: #0f0b1a;
-  --foreground: #f5f3ff;
-  --card: #211a32;
-  --card-foreground: #f5f3ff;
-  --popover: #211a32;
-  --popover-foreground: #f5f3ff;
-  --primary: #a78bfa;
-  --primary-foreground: #1e1145;
-  --secondary: #2a2040;
-  --secondary-foreground: #f5f3ff;
-  --muted: #2a2040;
-  --muted-foreground: #b6adc9;
-  --accent: #34204f;
-  --accent-foreground: #f5f3ff;
-  --border: #382c50;
-  --input: #171225;
-  --input-background: #171225;
-  --ring: #a78bfa;
-  --chart-1: #a78bfa;
-  --bhw-surface-content: #171225;
-  --bhw-surface-soft: #2a2040;
-  --bhw-nav-active: #34204f;
+  /* Dark Mode — Midnight Neon Purple (Section 3 Official Spec) */
+  --background: #08030F;          /* Background Primary: Main application background */
+  --secondary: #10071C;           /* Background Secondary: Header and navigation background */
+  --muted: #10071C;
+  --card: #160B24;                /* Surface: Dashboard cards */
+  --card-foreground: #FFFFFF;
+  --popover: #20102F;             /* Surface Elevated: Modals, drawers, elevated cards */
+  --popover-foreground: #FFFFFF;
+  --surface-elevated: #20102F;
+  --surface-highlight: #2A1240;   /* Surface Highlight: Active cards and selected elements */
+  --border: #38204F;              /* Border: Card borders and separators */
+  --input: #10071C;
+  --input-background: #10071C;
+
+  /* Primary Purple Tokens */
+  --primary: #A100FF;             /* Primary: Main buttons and active navigation */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #B52AFF;       /* Primary Hover: Hover and pressed states */
+  --primary-light: #D66BFF;       /* Primary Light: Secondary highlights and icons */
+  --bhw-neon-accent: #EA55FF;     /* Accent: Neon glow and emphasis */
+  --accent: #2A1240;
+  --accent-foreground: #D66BFF;
+  --ring: #C77DFF;                /* Focus Ring: Keyboard focus and accessibility */
+
+  /* Text Tokens */
+  --foreground: #FFFFFF;          /* Text Primary: Headings and important values */
+  --secondary-foreground: #FFFFFF;
+  --muted-foreground: #D6C6E8;    /* Text Secondary: Descriptions and supporting text */
+  --text-muted: #A18DB8;          /* Text Muted: Captions and metadata */
+  --text-disabled: #6E5D7F;       /* Text Disabled: Disabled controls */
+
+  /* Semantic Colors */
+  --color-success: #00D6A0;       /* Successful receipt and completion */
+  --color-info: #399BFF;          /* General information */
+  --color-warning: #FFB020;       /* Low stock and near-expiry */
+  --color-danger: #FF3864;        /* Expired stock and rejected transactions */
+  --destructive: #FF3864;
+  --destructive-foreground: #FFFFFF;
+
+  --bhw-surface-content: #08030F;
+  --bhw-surface-soft: #10071C;
+  --bhw-nav-active: #2A1240;
+  --bhw-glow-primary: 0 0 20px rgba(161, 0, 255, 0.25);
+}
+
+.dark .portal-bhw input:not([type="checkbox"]):not([type="radio"]),
+.dark .portal-bhw select,
+.dark .portal-bhw textarea {
+  background-color: #10071C;
+  border-color: #38204F;
+  color: #FFFFFF;
+}
+.dark .portal-bhw input::placeholder,
+.dark .portal-bhw textarea::placeholder {
+  color: #A18DB8;
+}
+.dark .portal-bhw input:focus,
+.dark .portal-bhw select:focus,
+.dark .portal-bhw textarea:focus {
+  border-color: #A100FF;
+  box-shadow: 0 0 0 2px rgba(199, 125, 255, 0.22);
+  outline: none;
+}
+
+.dark .portal-bhw table thead {
+  background-color: #10071C;
+  color: #D6C6E8;
+  border-bottom-color: #38204F;
+}
+.dark .portal-bhw table tbody tr {
+  border-color: #38204F;
+}
+.dark .portal-bhw table tbody tr:hover {
+  background-color: #20102F;
+}
+
+/* ========================================================
+   City Pharmacy Portal Scoped Adaptive Green Design System
+   ======================================================== */
+.portal-pharmacy {
+  --background: #F7FAF8;              /* Main Background */
+  --foreground: #14231B;              /* Text Primary */
+  --card: #FFFFFF;                    /* Surface Card */
+  --card-foreground: #14231B;
+  --popover: #FAFCFB;                 /* Surface Elevated */
+  --popover-foreground: #14231B;
+  --surface-elevated: #FAFCFB;
+  --primary: #009B63;                 /* Primary Green */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #008653;           /* Primary Hover */
+  --primary-dark: #007A4D;
+  --primary-light: #DDF5E9;           /* Primary Soft */
+  --primary-glow: #19B77A;            /* Primary Glow / Accent */
+  --accent-green: #19B77A;
+  --secondary: #EFF5F1;               /* Background Secondary */
+  --secondary-foreground: #14231B;
+  --muted: #EFF5F1;
+  --muted-foreground: #65776C;        /* Text Secondary */
+  --text-muted: #8A9A90;              /* Text Muted */
+  --text-accent: #009B63;             /* Text Accent */
+  --accent: #DDF5E9;
+  --accent-foreground: #009B63;
+  --destructive: #EF4444;             /* Danger */
+  --destructive-foreground: #FFFFFF;
+  --border: #DFE9E2;                  /* Border */
+  --input: #FFFFFF;
+  --input-background: #F7FAF8;
+  --ring: #009B63;
+
+  /* Semantic Colors */
+  --color-success: #22C55E;
+  --color-info: #3B82F6;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --color-neutral: #64748B;
+
+  /* Pharmacy Hero Banner Surfaces (Light) */
+  --pharmacy-hero-bg: linear-gradient(135deg, #E8F8F0 0%, #DDF5E9 55%, #CBEFE0 100%);
+  --pharmacy-hero-border: #C4E6D6;
+  --pharmacy-hero-text: #14231B;
+  --pharmacy-hero-subtext: #4B6356;
+  --pharmacy-nav-bg: #FFFFFF;
+  --pharmacy-nav-hover: #EFF5F1;
+  --pharmacy-active-glow: 0 4px 14px rgba(0, 155, 99, 0.20);
+  --pharmacy-btn-glow: 0 4px 12px rgba(0, 155, 99, 0.22);
+}
+
+.dark .portal-pharmacy,
+.portal-pharmacy.dark {
+  /* 1. Official Dark Mode Background & Surface Tokens */
+  --background: #0D1719;              /* Background Primary: Deep teal-black */
+  --secondary: #101F21;               /* Background Secondary: Sidebar, header, secondary areas */
+  --muted: #101F21;
+  --card: #142729;                    /* Surface Card: Dashboard cards and panels */
+  --card-foreground: #F4FAF8;
+  --popover: #193336;                 /* Surface Elevated: Modals, dropdowns, elevated panels */
+  --popover-foreground: #F4FAF8;
+  --surface-elevated: #193336;
+  --border: #254347;                  /* Border: Card borders, dividers, inputs */
+  --input: #101F21;
+  --input-background: #101F21;
+
+  /* 2. Official Dark Mode Primary Pharmacy Green Tokens */
+  --primary: #00C982;                 /* Primary: Primary buttons and important actions */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #00B070;           /* Primary Hover: Hover and pressed states */
+  --primary-dark: #009B63;            /* Primary Dark: Darker active backgrounds */
+  --primary-light: #0F3D33;           /* Primary Soft: Subtle green-tinted surfaces */
+  --primary-glow: #00E69A;            /* Primary Glow: Focus, active states, subtle glow */
+  --accent-green: #00E69A;
+  --accent: #0F3D33;
+  --accent-foreground: #00E69A;
+  --ring: #00E69A;
+
+  /* 3. Official Dark Mode Typography Tokens */
+  --foreground: #F4FAF8;              /* Text Primary: Headings and important information */
+  --secondary-foreground: #F4FAF8;
+  --muted-foreground: #A6BBB5;        /* Text Secondary: Descriptions and supporting text */
+  --text-muted: #7E9590;              /* Text Muted: Captions, timestamps, metadata */
+  --text-accent: #00E69A;             /* Text Accent: Active links and highlighted values */
+
+  /* 4. Official Semantic Colors */
+  --color-success: #22C55E;           /* Completed and received */
+  --color-info: #3B82F6;              /* General information */
+  --color-warning: #F59E0B;           /* Low stock and near expiry */
+  --color-danger: #EF4444;            /* Expired, rejected, critical errors */
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --color-neutral: #64748B;           /* Inactive and neutral states */
+
+  /* 5. Pharmacy Hero, Navigation & Glow Tokens (Dark Mode) */
+  --pharmacy-hero-bg: linear-gradient(135deg, #0D1719 0%, #0E3A34 62%, #0F3D33 100%);
+  --pharmacy-hero-border: #254347;
+  --pharmacy-hero-text: #F4FAF8;
+  --pharmacy-hero-subtext: #A6BBB5;
+  --pharmacy-nav-bg: #101F21;
+  --pharmacy-nav-hover: #193336;
+  --pharmacy-active-glow: 0 0 20px rgba(0, 230, 154, 0.20);
+  --pharmacy-btn-glow: 0 0 12px rgba(0, 230, 154, 0.25), 0 0 24px rgba(0, 230, 154, 0.10);
+}
+
+/* Pharmacy Portal Reusable Button, Input, Table & Glow Rules */
+.portal-pharmacy .pharmacy-btn-primary {
+  background-color: var(--primary);
+  color: #FFFFFF;
+  box-shadow: var(--pharmacy-btn-glow);
+  transition: all 0.18s ease;
+}
+.portal-pharmacy .pharmacy-btn-primary:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+}
+.portal-pharmacy .pharmacy-btn-primary:focus-visible {
+  outline: 2px solid var(--primary-glow);
+  outline-offset: 2px;
+}
+
+.portal-pharmacy .pharmacy-btn-secondary {
+  background-color: var(--surface-elevated);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  transition: all 0.18s ease;
+}
+.portal-pharmacy .pharmacy-btn-secondary:hover:not(:disabled) {
+  filter: brightness(1.12);
+  border-color: var(--primary);
+}
+
+.portal-pharmacy .pharmacy-btn-outline {
+  background-color: transparent;
+  border: 1px solid var(--primary);
+  color: var(--text-accent);
+  transition: all 0.18s ease;
+}
+.portal-pharmacy .pharmacy-btn-outline:hover:not(:disabled) {
+  background-color: var(--primary-light);
+}
+
+.portal-pharmacy .pharmacy-active-nav {
+  background-color: var(--primary);
+  color: #FFFFFF;
+  box-shadow: var(--pharmacy-active-glow);
+}
+
+.dark .portal-pharmacy input:not([type="checkbox"]):not([type="radio"]),
+.dark .portal-pharmacy select,
+.dark .portal-pharmacy textarea {
+  background-color: #101F21;
+  border-color: #254347;
+  color: #F4FAF8;
+}
+.dark .portal-pharmacy input::placeholder,
+.dark .portal-pharmacy textarea::placeholder {
+  color: #7E9590;
+}
+.dark .portal-pharmacy input:focus,
+.dark .portal-pharmacy select:focus,
+.dark .portal-pharmacy textarea:focus {
+  border-color: #00C982;
+  box-shadow: 0 0 0 2px rgba(0, 230, 154, 0.18);
+  outline: none;
+}
+
+.dark .portal-pharmacy table thead {
+  background-color: #101F21;
+  color: #A6BBB5;
+  border-bottom-color: #254347;
+}
+.dark .portal-pharmacy table tbody tr {
+  border-color: #254347;
+}
+.dark .portal-pharmacy table tbody tr:hover {
+  background-color: #193336;
+}
+
+/* Central Warehouse Portal Scoped Adaptive Dark Navy + Electric Blue System */
+.portal-warehouse {
+  /* ========================================================
+     Light Mode — Arctic Blue Palette (Official Design Spec)
+     ======================================================== */
+  --background: #F4F7FB;          /* Background Primary: Main application background */
+  --foreground: #14243B;          /* Text Primary: Headings and primary information */
+  --card: #FFFFFF;                /* Surface: Primary cards and panels */
+  --card-foreground: #14243B;
+  --popover: #F8FAFD;             /* Surface Elevated: Elevated surfaces, dropdowns, modals */
+  --popover-foreground: #14243B;
+  --primary: #0878FF;             /* Primary Blue: Electric Blue */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #0066E6;       /* Primary Hover */
+  --primary-light: #E6F1FF;       /* Accent emphasis (Light) */
+  --secondary: #EEF4FF;           /* Background Secondary: Secondary background & selected areas */
+  --secondary-foreground: #14243B;
+  --muted: #EEF4FF;
+  --muted-foreground: #64748B;    /* Text Secondary: Descriptions & supporting info */
+  --text-muted: #94A3B8;          /* Text Muted: Captions and metadata */
+  --text-disabled: #CBD5E1;       /* Text Disabled: Disabled controls */
+  --accent: #D6EBFF;              /* Accent: Highlights */
+  --accent-foreground: #0878FF;
+  --border: #DCE5F0;              /* Border: Dividers and card borders */
+  --input: #FFFFFF;
+  --input-background: #F4F7FB;
+  --ring: #4DA3FF;                /* Focus Ring: Keyboard focus indicators */
+
+  /* Semantic / Status Colors (Both Modes) */
+  --color-success: #00C99A;       /* Success Teal: Completed, Received, All Clear */
+  --color-info: #3B82F6;          /* Info Blue: Information, General Actions */
+  --color-warning: #F5A623;       /* Warning Amber: Low Stock, Near Expiry */
+  --color-danger: #F04452;        /* Danger Red: Expired, Critical, Rejected */
+  --color-secondary-accent: #8B5CF6; /* Secondary Purple: Secondary Actions, Highlights */
+
+  /* Charts */
+  --chart-1: #0878FF;
+  --chart-2: #00C99A;
+  --chart-3: #16B8FF;
+  --chart-4: #F5A623;
+  --chart-5: #F04452;
+
+  /* Blue Scale (50–900) */
+  --blue-50: #E6F1FF;
+  --blue-100: #D6EBFF;
+  --blue-200: #B3DBFF;
+  --blue-300: #80C4FF;
+  --blue-400: #4DA3FF;
+  --blue-500: #0878FF;
+  --blue-600: #0066E6;
+  --blue-700: #0052C2;
+  --blue-800: #003E99;
+  --blue-900: #002B73;
+
+  /* Elevation Shadows (Light Mode) */
+  --shadow-warehouse-low: 0 2px 4px rgba(16, 24, 40, 0.06);
+  --shadow-warehouse-md: 0 4px 12px rgba(16, 24, 40, 0.10);
+  --shadow-warehouse-hi: 0 8px 24px rgba(16, 24, 40, 0.15);
+
+  /* Scoped Warehouse Tokens */
+  --warehouse-bg: #F4F7FB;
+  --warehouse-bg-secondary: #EEF4FF;
+  --warehouse-surface: #FFFFFF;
+  --warehouse-elevated: #F8FAFD;
+  --warehouse-secondary: #EEF4FF;
+  --warehouse-border: #DCE5F0;
+  --warehouse-primary: #0878FF;
+  --warehouse-primary-hover: #0066E6;
+  --warehouse-accent-blue: #16B8FF;
+  --warehouse-teal: #00C99A;
+  --warehouse-amber: #F5A623;
+  --warehouse-red: #F04452;
+  --warehouse-text: #14243B;
+  --warehouse-text-secondary: #64748B;
+  --warehouse-muted: #94A3B8;
+}
+
+.dark .portal-warehouse,
+.portal-warehouse.dark {
+  /* ========================================================
+     Dark Mode — Midnight Blue Palette (Official Design Spec)
+     ======================================================== */
+  --background: #061426;          /* Background Primary: Main application background */
+  --foreground: #F1F6FC;          /* Text Primary: Headings and primary information */
+  --card: #14243A;                /* Surface: Primary cards and panels */
+  --card-foreground: #F1F6FC;
+  --popover: #1B304C;             /* Surface Elevated: Elevated cards, dropdowns, modals */
+  --popover-foreground: #F1F6FC;
+  --primary: #0878FF;             /* Primary Blue: Electric Blue */
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #0066E6;       /* Primary Hover */
+  --primary-light: #16B8FF;       /* Accent emphasis (Dark) */
+  --secondary: #0D1B30;           /* Background Secondary: Sidebar and secondary areas */
+  --secondary-foreground: #F1F6FC;
+  --muted: #1B304C;
+  --muted-foreground: #9FB2CA;    /* Text Secondary: Descriptions and supporting info */
+  --text-muted: #7187A3;          /* Text Muted: Captions and metadata */
+  --text-disabled: #536981;       /* Text Disabled: Disabled controls */
+  --accent: #38C7FF;              /* Accent: Highlights & informational elements */
+  --accent-foreground: #F1F6FC;
+  --border: #233A57;              /* Border: Dividers and card borders */
+  --input: #14243A;
+  --input-background: #0D1B30;
+  --ring: #4DA3FF;                /* Focus Ring: Keyboard focus indicators */
+
+  /* Semantic / Status Colors (Dark Mode) */
+  --color-success: #00C99A;       /* Success Teal: Completed, Received, All Clear */
+  --color-info: #3B82F6;          /* Info Blue: Information, General Actions */
+  --color-warning: #F5A623;       /* Warning Amber: Low Stock, Near Expiry */
+  --color-danger: #F04452;        /* Danger Red: Expired, Critical, Rejected */
+  --color-secondary-accent: #8B5CF6; /* Secondary Purple: Secondary Actions, Highlights */
+
+  /* Charts */
+  --chart-1: #0878FF;
+  --chart-2: #00C99A;
+  --chart-3: #16B8FF;
+  --chart-4: #F5A623;
+  --chart-5: #F04452;
+
+  /* Blue Scale (50–900) */
+  --blue-50: #E6F1FF;
+  --blue-100: #D6EBFF;
+  --blue-200: #B3DBFF;
+  --blue-300: #80C4FF;
+  --blue-400: #4DA3FF;
+  --blue-500: #0878FF;
+  --blue-600: #0066E6;
+  --blue-700: #0052C2;
+  --blue-800: #003E99;
+  --blue-900: #002B73;
+
+  /* Elevation Shadows (Dark Mode) */
+  --shadow-warehouse-low: 0 2px 4px rgba(0, 0, 0, 0.3);
+  --shadow-warehouse-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-warehouse-hi: 0 8px 24px rgba(0, 0, 0, 0.5);
+
+  /* Scoped Warehouse Tokens */
+  --warehouse-bg: #061426;
+  --warehouse-bg-secondary: #0D1B30;
+  --warehouse-surface: #14243A;
+  --warehouse-elevated: #1B304C;
+  --warehouse-secondary: #0D1B30;
+  --warehouse-border: #233A57;
+  --warehouse-primary: #0878FF;
+  --warehouse-primary-hover: #0066E6;
+  --warehouse-accent-blue: #16B8FF;
+  --warehouse-teal: #00C99A;
+  --warehouse-amber: #F5A623;
+  --warehouse-red: #F04452;
+  --warehouse-text: #F1F6FC;
+  --warehouse-text-secondary: #9FB2CA;
+  --warehouse-muted: #7187A3;
+}
+
+
+/* Warehouse Portal Reusable Button, Input, Table & Glow Rules */
+.portal-warehouse .warehouse-btn-primary {
+  background-color: var(--primary);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(8, 120, 255, 0.25);
+  transition: all 0.18s ease;
+}
+.portal-warehouse .warehouse-btn-primary:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+}
+.portal-warehouse .warehouse-btn-primary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.portal-warehouse .warehouse-active-nav {
+  background-color: var(--primary);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(8, 120, 255, 0.25);
+}
+
+.dark .portal-warehouse input:not([type="checkbox"]):not([type="radio"]),
+.dark .portal-warehouse select,
+.dark .portal-warehouse textarea {
+  background-color: #0D1B30;
+  border-color: #233A57;
+  color: #F1F6FC;
+}
+.dark .portal-warehouse input::placeholder,
+.dark .portal-warehouse textarea::placeholder {
+  color: #7187A3;
+}
+.dark .portal-warehouse input:focus,
+.dark .portal-warehouse select:focus,
+.dark .portal-warehouse textarea:focus {
+  border-color: #0878FF;
+  box-shadow: 0 0 0 2px rgba(77, 163, 255, 0.22);
+  outline: none;
+}
+
+.dark .portal-warehouse table thead {
+  background-color: #0D1B30;
+  color: #9FB2CA;
+  border-bottom-color: #233A57;
+}
+.dark .portal-warehouse table tbody tr {
+  border-color: #233A57;
+}
+.dark .portal-warehouse table tbody tr:hover {
+  background-color: #1B304C;
 }
 
 @theme inline {
@@ -344,4 +794,17 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* ========================================================
+   Warehouse Elevation Shadows & Custom Utilities
+   ======================================================== */
+.shadow-warehouse-low {
+  box-shadow: var(--shadow-warehouse-low, 0 2px 4px rgba(0, 0, 0, 0.3));
+}
+.shadow-warehouse-md {
+  box-shadow: var(--shadow-warehouse-md, 0 4px 12px rgba(0, 0, 0, 0.4));
+}
+.shadow-warehouse-hi {
+  box-shadow: var(--shadow-warehouse-hi, 0 8px 24px rgba(0, 0, 0, 0.5));
 }

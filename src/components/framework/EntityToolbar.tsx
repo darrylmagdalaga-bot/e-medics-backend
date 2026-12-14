@@ -12,6 +12,7 @@ export interface EntityToolbarProps {
   onCreateClick: () => void;
   onExportClick?: () => void;
   searchPlaceholder?: string;
+  searchValue?: string;
 }
 
 export function EntityToolbar({
@@ -22,7 +23,8 @@ export function EntityToolbar({
   onSearch,
   onCreateClick,
   onExportClick,
-  searchPlaceholder = "Search..."
+  searchPlaceholder = "Search...",
+  searchValue
 }: EntityToolbarProps) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-5">
@@ -36,6 +38,7 @@ export function EntityToolbar({
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input 
             placeholder={searchPlaceholder} 
+            {...(searchValue !== undefined ? { value: searchValue } : {})}
             onChange={(e) => onSearch(e.target.value)}
             className="pl-9 h-10 bg-background shadow-sm rounded-full text-sm"
           />

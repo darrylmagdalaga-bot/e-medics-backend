@@ -18,11 +18,13 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../../../../components/ui/button';
 import { API_URL, getActiveUserId } from '../../../../app/api-config';
 import { getFacilityTypeBadgeInfo } from '../../../../lib/terminology';
+import { RequisitionIssueSlipModal } from '../../../../components/print/RequisitionIssueSlipModal';
 
 interface StockRequestReviewDetailProps {
   entity: any;
@@ -38,13 +40,30 @@ function normalizeStatus(st?: string): string {
   return String(st || '').trim().toUpperCase().replace(/\s+/g, '_');
 }
 
+function getRemainingToApprove(item: any): number {
+  if (item?.RemainingToApprove !== undefined && item?.RemainingToApprove !== null) {
+    return Math.max(0, Number(item.RemainingToApprove));
+  }
+  return Math.max(0, Number(item?.QuantityRequested || 0) - Number(item?.QuantityApproved || 0));
+}
+
+function getMaxApprovable(item: any): number {
+  if (item?.MaxApprovableQuantity !== undefined && item?.MaxApprovableQuantity !== null) {
+    return Math.max(0, Number(item.MaxApprovableQuantity));
+  }
+  return Math.min(getRemainingToApprove(item), Math.max(0, Number(item?.AvailableStock ?? 0)));
+}
+
 function formatStatusLabel(st?: string): string {
   const ns = normalizeStatus(st);
   switch (ns) {
     case 'SUBMITTED': return 'SUBMITTED';
     case 'UNDER_REVIEW': return 'UNDER REVIEW';
     case 'APPROVED': return 'APPROVED';
-    case 'STOCK_UNAVAILABLE': return 'STOCK UNAVAILABLE';
+    case 'PARTIALLY_APPROVED': return 'PARTIALLY APPROVED';
+    case 'AWAITING_REPLENISHMENT':
+    case 'STOCK_UNAVAILABLE':
+      return 'AWAITING REPLENISHMENT';
     case 'READY_FOR_FULFILLMENT': return 'READY FOR FULFILLMENT';
     case 'PARTIALLY_FULFILLED': return 'PARTIALLY FULFILLED';
     case 'FULFILLED': return 'FULFILLED';
@@ -60,10 +79,13 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
 
   const [adminRemarks, setAdminRemarks] = useState('');
   const [isRejectMode, setIsRejectMode] = useState(false);
+  const [printRisOpen, setPrintRisOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [shortageNotes, setShortageNotes] = useState('');
   const [releaseRemarks, setReleaseRemarks] = useState('');
   const [releaseInputs, setReleaseInputs] = useState<Record<number, number>>({});
+  const [approvalInputs, setApprovalInputs] = useState<Record<number, number>>({});
+  const [showConfirmApproval, setShowConfirmApproval] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showFefoMap, setShowFefoMap] = useState(false);
   const [showAuditLog, setShowAuditLog] = useState(false);
@@ -82,11 +104,20 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
 
   useEffect(() => {
     if (review?.items) {
-      const initial: Record<number, number> = {};
+      const initialRelease: Record<number, number> = {};
+      const initialApprove: Record<number, number> = {};
       review.items.forEach((item: any) => {
-        initial[item.StockRequestItemID] = Number(item.ReleasableQuantity ?? 0);
+        initialRelease[item.StockRequestItemID] = Number(item.ReleasableQuantity ?? 0);
+        initialApprove[item.StockRequestItemID] = Number(
+          item.MaxApprovableQuantity ??
+            Math.min(
+              Math.max(0, Number(item.QuantityRequested || 0) - Number(item.QuantityApproved || 0)),
+              Number(item.AvailableStock ?? 0)
+            )
+        );
       });
-      setReleaseInputs(initial);
+      setReleaseInputs(initialRelease);
+      setApprovalInputs(initialApprove);
     }
     if (review?.ShortageNotes && !shortageNotes) {
       setShortageNotes(review.ShortageNotes);
@@ -129,28 +160,70 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
     }
   };
 
-  // Stage 1: Administrative Approval ONLY (works even at 0 Warehouse inventory)
+  // Stage 1: Stock-backed Approval & Atomic FEFO Reservation
   const handleApproveRequest = async () => {
-    if (!requestId) return;
+    if (!requestId || !review?.items) return;
+    const itemApprovals = review.items
+      .filter((it: any) => getRemainingToApprove(it) > 0)
+      .map((it: any) => {
+        const maxApp = getMaxApprovable(it);
+        const qty = Math.max(0, Math.min(maxApp, Math.floor(Number(approvalInputs[it.StockRequestItemID] ?? 0))));
+        return {
+          stockRequestItemId: it.StockRequestItemID,
+          medicineId: it.MedicineID,
+          approveQuantity: qty,
+        };
+      });
+
+    const totalToApprove = itemApprovals.reduce((sum: number, x: any) => sum + x.approveQuantity, 0);
+    if (totalToApprove <= 0) {
+      toast.error('No usable stock selected for approval. Queue request as Awaiting Replenishment instead.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const res = await fetch(`${API_URL}/api/warehouse/stock-requests/${requestId}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-user-id': String(getWarehouseUserId()) },
         body: JSON.stringify({
-          decision: 'FULL',
           adminRemarks: adminRemarks.trim() || undefined,
+          itemApprovals,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Approval failed');
       toast.success(
-        `Request ${data.requestNumber} APPROVED (${data.totalApprovedUnits} units authorized). Inventory unchanged until Stock Release.`
+        `Request ${data.requestNumber} ${formatStatusLabel(data.status)} (+${data.totalApprovedDelta ?? data.totalApprovedUnits} units reserved via FEFO).`
       );
       setAdminRemarks('');
+      setShowConfirmApproval(false);
       await refreshAll();
     } catch (err: any) {
       toast.error(err.message || 'Approval failed');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Mark request as Awaiting Replenishment (zero reservations, retains unfulfilled demand)
+  const handleMarkAwaitingReplenishment = async () => {
+    if (!requestId) return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`${API_URL}/api/warehouse/stock-requests/${requestId}/awaiting-replenishment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-id': String(getWarehouseUserId()) },
+        body: JSON.stringify({
+          shortageNotes: shortageNotes.trim() || 'Warehouse currently has 0 usable stock; awaiting replenishment.',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to mark Awaiting Replenishment');
+      toast.success(`Request ${data.requestNumber} moved to Awaiting Replenishment.`);
+      await refreshAll();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to mark Awaiting Replenishment');
     } finally {
       setIsSubmitting(false);
     }
@@ -328,10 +401,10 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
 
   const ns = normalizeStatus(review.Status);
   const s = review.summary || {};
+  const isAwaitingReplenishment = ['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(ns);
   const isApprovedStage = [
     'APPROVED',
     'PARTIALLY_APPROVED',
-    'STOCK_UNAVAILABLE',
     'READY_FOR_FULFILLMENT',
     'PARTIALLY_FULFILLED',
     'PARTIALLY_RECEIVED',
@@ -356,11 +429,28 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
     return sum + Math.max(0, Math.floor(Number(releaseInputs[it.StockRequestItemID] ?? 0)));
   }, 0);
 
+  const totalProposedApproval = (review.items || []).reduce((sum: number, it: any) => {
+    const remApp = getRemainingToApprove(it);
+    if (remApp <= 0) return sum;
+    const maxApp = getMaxApprovable(it);
+    return sum + Math.max(0, Math.min(maxApp, Math.floor(Number(approvalInputs[it.StockRequestItemID] ?? maxApp))));
+  }, 0);
+
+  const summaryTotalRemainingToApprove =
+    s.totalRemainingToApprove !== undefined && s.totalRemainingToApprove !== null
+      ? Number(s.totalRemainingToApprove)
+      : (review.items || []).reduce((sum: number, it: any) => sum + getRemainingToApprove(it), 0);
+
+  const summaryTotalApprovableNow =
+    s.totalApprovableNow !== undefined && s.totalApprovableNow !== null
+      ? Number(s.totalApprovableNow)
+      : (review.items || []).reduce((sum: number, it: any) => sum + getMaxApprovable(it), 0);
+
   const statusPillClass = isFulfilled
     ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-    : ns === 'STOCK_UNAVAILABLE'
-      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-      : ns === 'PARTIALLY_FULFILLED'
+    : isAwaitingReplenishment
+      ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30'
+      : ['PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED'].includes(ns)
         ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
         : isApprovedStage
           ? 'bg-primary/15 text-primary border-primary/30'
@@ -402,6 +492,15 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPrintRisOpen(true)}
+            title="Print Requisition and Issue Slip (RIS)"
+            className="px-2.5 py-1.5 hover:bg-muted rounded-xl border border-border transition-colors text-foreground text-xs font-semibold inline-flex items-center gap-1.5 mr-1 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-primary" />
+            <span className="hidden sm:inline">Print RIS</span>
+          </button>
           <button
             type="button"
             onClick={() => refetch()}
@@ -534,23 +633,33 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
 
             <div className="divide-y divide-border/60">
               {(review.items || []).map((item: any) => {
-                const maxAllowed = Math.min(item.RemainingQuantity ?? 0, item.ReleasableQuantity ?? 0);
-                const currentInput = releaseInputs[item.StockRequestItemID] ?? 0;
+                const maxReleaseAllowed = Math.min(item.RemainingQuantity ?? 0, item.ReleasableQuantity ?? 0);
+                const maxApproveAllowed = getMaxApprovable(item);
+                const remainingToApprove = getRemainingToApprove(item);
+                const currentReleaseInput = releaseInputs[item.StockRequestItemID] ?? 0;
+                const currentApproveInput = approvalInputs[item.StockRequestItemID] ?? maxApproveAllowed;
                 const avail = Number(item.AvailableStock ?? 0);
-                const shortage = Number(item.ShortageQuantity ?? 0);
+                const reservedForThis = Number(item.ReservedForThisRequest ?? 0);
+                const shortage = Math.max(0, Number(item.ShortageQuantity ?? 0));
                 const rem = Number(item.RemainingQuantity ?? 0);
                 const extraHold = Number(item.ReservedStock ?? 0) + Number(item.UnavailableQuantity ?? 0);
+                const showApproveEditor = Boolean(s.canApprove && remainingToApprove > 0 && !isRejectedOrCancelled && !isFulfilled);
 
                 const stockBadge =
-                  avail === 0
+                  avail === 0 && reservedForThis === 0
                     ? { label: '0 (Out)', cls: 'bg-destructive/15 text-destructive border-destructive/20' }
                     : shortage > 0
-                      ? { label: `${avail} (-${shortage})`, cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' }
+                      ? { label: `${avail} Avail (Short: ${shortage})`, cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' }
                       : { label: `${avail} Ready`, cls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' };
 
                 const handleQtyChange = (valStr: string) => {
-                  const val = Math.max(0, Math.min(maxAllowed, Math.floor(Number(valStr) || 0)));
+                  const val = Math.max(0, Math.min(maxReleaseAllowed, Math.floor(Number(valStr) || 0)));
                   setReleaseInputs((prev) => ({ ...prev, [item.StockRequestItemID]: val }));
+                };
+
+                const handleApproveQtyChange = (valStr: string) => {
+                  const val = Math.max(0, Math.min(maxApproveAllowed, Math.floor(Number(valStr) || 0)));
+                  setApprovalInputs((prev) => ({ ...prev, [item.StockRequestItemID]: val }));
                 };
 
                 return (
@@ -580,7 +689,7 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                         <div>
                           <span className="text-[9px] uppercase font-bold text-muted-foreground block">Approved</span>
                           <span className="font-mono font-bold text-foreground">
-                            {item.QuantityApproved > 0 ? item.QuantityApproved : '—'}
+                            {item.QuantityApproved > 0 ? item.QuantityApproved : '0'}
                           </span>
                         </div>
                         <div>
@@ -589,17 +698,34 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                         </div>
                       </div>
 
-                      {isApprovedStage && !isFulfilled && rem > 0 && (
+                      {showApproveEditor && (
                         <div className="flex items-center justify-between gap-3 pt-1">
                           <label className="text-xs font-semibold text-foreground">
-                            Release Now <span className="text-[11px] text-muted-foreground font-normal">(Max {maxAllowed})</span>
+                            Approve Qty <span className="text-[11px] text-muted-foreground font-normal">(Max {maxApproveAllowed})</span>
                           </label>
                           <input
                             type="number"
                             min={0}
-                            max={maxAllowed}
-                            disabled={maxAllowed === 0 || isSubmitting}
-                            value={currentInput}
+                            max={maxApproveAllowed}
+                            disabled={maxApproveAllowed === 0 || isSubmitting}
+                            value={currentApproveInput}
+                            onChange={(e) => handleApproveQtyChange(e.target.value)}
+                            className="w-24 px-2.5 py-1.5 text-right font-mono font-bold text-sm rounded-xl border border-input bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
+                          />
+                        </div>
+                      )}
+
+                      {s.canRelease && isApprovedStage && !isFulfilled && rem > 0 && (
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <label className="text-xs font-semibold text-foreground">
+                            Release Now <span className="text-[11px] text-muted-foreground font-normal">(Max {maxReleaseAllowed})</span>
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={maxReleaseAllowed}
+                            disabled={maxReleaseAllowed === 0 || isSubmitting}
+                            value={currentReleaseInput}
                             onChange={(e) => handleQtyChange(e.target.value)}
                             className="w-24 px-2.5 py-1.5 text-right font-mono font-bold text-sm rounded-xl border border-input bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
                           />
@@ -613,13 +739,18 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                         <div className="font-bold text-foreground truncate">{item.ProductName}</div>
                         <div className="text-[11px] text-muted-foreground truncate">
                           {[item.Dosage, item.Form, item.UnitName].filter(Boolean).join(' • ')}
+                          {reservedForThis > 0 && (
+                            <span className="ml-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                              • Reserved: {reservedForThis}u
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="col-span-1 text-center font-mono font-bold text-foreground">
                         {item.QuantityRequested}
                       </div>
                       <div className="col-span-1 text-center font-mono font-bold text-foreground">
-                        {item.QuantityApproved > 0 ? item.QuantityApproved : '—'}
+                        {item.QuantityApproved > 0 ? item.QuantityApproved : '0'}
                       </div>
                       <div className="col-span-1 text-center font-mono font-bold text-primary">
                         {item.QuantityReleased ?? 0}
@@ -637,27 +768,41 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                         )}
                       </div>
                       <div className="col-span-2 flex justify-end items-center">
-                        {isApprovedStage && !isFulfilled && rem > 0 ? (
+                        {showApproveEditor ? (
+                          <div className="flex items-center gap-1.5" title="Approval quantity (capped by available unreserved stock)">
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxApproveAllowed}
+                              disabled={maxApproveAllowed === 0 || isSubmitting}
+                              value={currentApproveInput}
+                              onChange={(e) => handleApproveQtyChange(e.target.value)}
+                              aria-label={`Approve quantity for ${item.ProductName}`}
+                              className="w-16 px-2 py-1 text-right font-mono font-bold text-xs rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
+                            />
+                            <span className="text-[10px] text-muted-foreground font-mono">/{remainingToApprove}</span>
+                          </div>
+                        ) : s.canRelease && isApprovedStage && !isFulfilled && rem > 0 ? (
                           <div className="flex items-center gap-1.5">
                             <input
                               type="number"
                               min={0}
-                              max={maxAllowed}
-                              disabled={maxAllowed === 0 || isSubmitting}
-                              value={currentInput}
+                              max={maxReleaseAllowed}
+                              disabled={maxReleaseAllowed === 0 || isSubmitting}
+                              value={currentReleaseInput}
                               onChange={(e) => handleQtyChange(e.target.value)}
                               aria-label={`Release quantity for ${item.ProductName}`}
                               className="w-16 px-2 py-1 text-right font-mono font-bold text-xs rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
                             />
                             <span className="text-[10px] text-muted-foreground font-mono">/{rem}</span>
                           </div>
-                        ) : rem === 0 && (item.QuantityReleased ?? 0) > 0 ? (
+                        ) : rem === 0 && (item.QuantityReleased ?? 0) > 0 && remainingToApprove === 0 ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                             <CheckCircle2 className="w-3 h-3" /> Complete
                           </span>
                         ) : shortage > 0 ? (
                           <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                            Short -{shortage}
+                            Shortage: {shortage}
                           </span>
                         ) : (
                           <span className="text-[10px] font-semibold text-muted-foreground">
@@ -670,17 +815,20 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                     {/* Optional FEFO Batch Preview (collapsed by default) */}
                     {showFefoMap && item.FEFOProposals && item.FEFOProposals.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-border/50 flex flex-wrap gap-1.5">
-                        {item.FEFOProposals.map((b: any) => (
+                        {item.FEFOProposals.map((b: any, idx: number) => (
                           <span
-                            key={b.WarehouseInventoryID}
+                            key={b.inventoryId || b.WarehouseInventoryID || `${item.StockRequestItemID}-${idx}`}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-[10px] text-foreground"
                           >
                             <Layers className="w-3 h-3 text-primary" />
-                            <span className="font-mono font-bold">{b.BatchNumber}</span>
+                            <span className="font-mono font-bold">{b.batchNumber || b.BatchNumber}</span>
                             <span className="text-muted-foreground">
-                              Exp {b.ExpiryDate ? new Date(b.ExpiryDate).toLocaleDateString() : 'N/A'}
+                              Exp {(b.expiryDate || b.ExpiryDate) ? new Date(b.expiryDate || b.ExpiryDate).toLocaleDateString() : 'N/A'}
                             </span>
-                            <span className="font-bold text-primary">→ {b.AllocatedQuantity}u</span>
+                            <span className="font-bold text-primary">→ {b.allocatedQuantity ?? b.AllocatedQuantity}u</span>
+                            {b.isReservedForThisRequest && (
+                              <span className="px-1 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 font-bold">Reserved</span>
+                            )}
                           </span>
                         ))}
                       </div>
@@ -747,27 +895,89 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
               }`}
             >
               <div className="text-[10px] font-bold text-muted-foreground uppercase">
-                {(s.totalShortage ?? 0) > 0 ? 'Shortage' : 'Releasable'}
+                {(s.totalShortage ?? 0) > 0 ? 'Shortage' : s.canApprove ? 'Approvable' : 'Releasable'}
               </div>
               <div
                 className={`text-base sm:text-lg font-black mt-0.5 ${
                   (s.totalShortage ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'
                 }`}
               >
-                {(s.totalShortage ?? 0) > 0 ? `-${s.totalShortage}` : s.totalReleasable ?? 0}
+                {(s.totalShortage ?? 0) > 0
+                  ? `${s.totalShortage}`
+                  : s.canApprove
+                    ? s.totalApprovableNow ?? 0
+                    : s.totalReleasable ?? 0}{' '}
+                <span className="text-xs font-medium opacity-75">units</span>
               </div>
             </div>
           </div>
 
-          {/* Stage 1 Decision Note / Input */}
+          {/* Replenishment Arrived Alert Banner */}
+          {s.isAwaitingReplenishment && s.replenishmentReady && !isRejectedOrCancelled && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                <strong>Replenishment Arrived:</strong> Warehouse inventory now has eligible unreserved stock (
+                {s.totalApprovableNow} units approvable). Review quantities below and confirm approval to reserve FEFO
+                batches.
+              </span>
+            </div>
+          )}
+
+          {/* Zero-Stock Protection Notice */}
+          {s.allOutOfStock && !isFulfilled && !isRejectedOrCancelled && (
+            <div className="space-y-2.5">
+              <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/25 text-xs text-orange-700 dark:text-orange-300 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Zero Stock Protection Active:</strong> Warehouse currently has 0 eligible unreserved stock.
+                  Request approval is disabled to prevent phantom approvals or negative balances.{' '}
+                  {isAwaitingReplenishment
+                    ? 'This request is queued as Awaiting Replenishment until a Delivery Receipt restores inventory.'
+                    : 'Move this request to Awaiting Replenishment until supplier stock is received.'}
+                </span>
+              </div>
+
+              {isRejectMode ? (
+                <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/20 space-y-2">
+                  <label className="text-xs font-bold text-destructive block">
+                    Rejection Reason *
+                  </label>
+                  <input
+                    type="text"
+                    value={rejectionReason}
+                    onChange={(e) => setRejectionReason(e.target.value)}
+                    placeholder="Enter mandatory reason for rejecting this request..."
+                    autoFocus
+                    className="w-full px-3.5 py-2 text-xs bg-background border border-destructive/40 rounded-xl focus:outline-none focus:ring-2 focus:ring-destructive/40"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs font-bold text-foreground block mb-1">
+                    Replenishment / Shortage Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={shortageNotes}
+                    onChange={(e) => setShortageNotes(e.target.value)}
+                    placeholder="e.g. Awaiting supplier PO delivery batch for this medicine..."
+                    className="w-full px-3.5 py-2 text-xs bg-background border border-orange-500/30 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Stage 1 Decision Note / Input (when stock IS available to approve) */}
           {s.canApprove && !isRejectedOrCancelled && (
             <div className="space-y-2.5">
               <div className="p-3 rounded-xl bg-primary/5 border border-primary/20 text-xs text-muted-foreground flex items-start gap-2">
                 <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                 <span>
-                  {s.allOutOfStock
-                    ? 'Warehouse currently has 0 usable stock. Approving authorizes and queues this request without deducting inventory; physical release waits for restocking.'
-                    : 'Approving authorizes requested quantities without deducting stock. Physical stock release happens separately in Stage 2.'}
+                  {s.canPartialApprove
+                    ? `Partial Stock Available: Only ${summaryTotalApprovableNow} of ${summaryTotalRemainingToApprove} remaining requested unit(s) can be approved now. Remaining units stay unfulfilled for future replenishment.`
+                    : 'Stock-Backed Approval: Confirming reserves eligible FEFO batches exclusively for this request. Physical stock deduction & dispatch occur in Stage 2 (Release).'}
                 </span>
               </div>
 
@@ -780,7 +990,7 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                     type="text"
                     value={adminRemarks}
                     onChange={(e) => setAdminRemarks(e.target.value)}
-                    placeholder="e.g. Approved for Pharmacy monthly replenishment"
+                    placeholder="e.g. Approved for Pharmacy/BHW replenishment"
                     className="w-full px-3.5 py-2.5 text-xs bg-background border border-input rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 </div>
@@ -799,43 +1009,94 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                   />
                 </div>
               )}
+
+              {/* Approval Confirmation Summary Preview */}
+              {showConfirmApproval && !isRejectMode && (
+                <div className="p-4 rounded-2xl border-2 border-primary/40 bg-primary/5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-black uppercase tracking-wider text-primary flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4" />
+                      Confirm Approval &amp; FEFO Stock Reservation
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmApproval(false)}
+                      className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      Edit Quantities
+                    </button>
+                  </div>
+                  <div className="divide-y divide-border/60 rounded-xl bg-card border border-border text-xs">
+                    {(review.items || [])
+                      .filter((it: any) => getRemainingToApprove(it) > 0)
+                      .map((it: any) => {
+                        const approveNow = Math.max(
+                          0,
+                          Math.min(
+                            getMaxApprovable(it),
+                            Math.floor(Number(approvalInputs[it.StockRequestItemID] ?? getMaxApprovable(it)))
+                          )
+                        );
+                        const stillUnfulfilled = Math.max(
+                          0,
+                          Number(it.QuantityRequested || 0) - (Number(it.QuantityApproved || 0) + approveNow)
+                        );
+                        return (
+                          <div key={it.StockRequestItemID} className="p-2.5 flex items-center justify-between gap-2">
+                            <span className="font-bold text-foreground truncate">{it.ProductName}</span>
+                            <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                Approve: {approveNow}u
+                              </span>
+                              <span className={stillUnfulfilled > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}>
+                                Unfulfilled: {stillUnfulfilled}u
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowConfirmApproval(false)}
+                      disabled={isSubmitting}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleApproveRequest}
+                      disabled={isSubmitting || totalProposedApproval <= 0}
+                      className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
+                    >
+                      <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                      {isSubmitting ? 'Reserving...' : `Confirm & Reserve ${totalProposedApproval} Unit(s)`}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Stage 2 Release / Shortage Input */}
-          {isApprovedStage && !isFulfilled && !isRejectedOrCancelled && (
+          {/* Stage 2 Release Input */}
+          {s.canRelease && isApprovedStage && !isFulfilled && !isRejectedOrCancelled && (
             <div className="space-y-2.5">
-              {s.allOutOfStock ? (
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 space-y-2">
-                  <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>
-                      <strong>Awaiting Replenishment:</strong> 0 eligible Warehouse units available. Stock release is
-                      blocked until a Delivery Receipt is received.
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    value={shortageNotes}
-                    onChange={(e) => setShortageNotes(e.target.value)}
-                    placeholder="Record shortage or supplier restock ETA note..."
-                    className="w-full px-3.5 py-2 text-xs bg-background border border-amber-500/30 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label className="text-xs font-bold text-foreground block mb-1">
-                    Dispatch / Release Remarks (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={releaseRemarks}
-                    onChange={(e) => setReleaseRemarks(e.target.value)}
-                    placeholder="e.g. Dispatched via FEFO batch allocation"
-                    className="w-full px-3.5 py-2.5 text-xs bg-background border border-input rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="text-xs font-bold text-foreground block mb-1">
+                  Dispatch / Release Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={releaseRemarks}
+                  onChange={(e) => setReleaseRemarks(e.target.value)}
+                  placeholder="e.g. Dispatched via FEFO batch allocation"
+                  className="w-full px-3.5 py-2.5 text-xs bg-background border border-input rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -919,7 +1180,7 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
 
       {/* Sticky Footer Action Bar */}
       <div className="p-4 sm:px-6 sm:py-4 border-t border-border bg-muted/30 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
-        {s.canApprove && !isRejectedOrCancelled ? (
+        {(s.canApprove || s.allOutOfStock) && !s.canRelease && !isFulfilled && !isRejectedOrCancelled ? (
           isRejectMode ? (
             <>
               <Button
@@ -986,15 +1247,33 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                 )}
               </div>
 
-              <Button
-                type="button"
-                onClick={handleApproveRequest}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-primary-foreground font-bold shadow-lg shadow-primary/20"
-              >
-                <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                {isSubmitting ? 'Approving...' : 'Approve Request'}
-              </Button>
+              {s.allOutOfStock ? (
+                <Button
+                  type="button"
+                  onClick={handleMarkAwaitingReplenishment}
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 text-white font-bold shadow-lg shadow-orange-600/20"
+                >
+                  <AlertTriangle className="w-4 h-4 mr-1.5" />
+                  {isSubmitting
+                    ? 'Saving...'
+                    : isAwaitingReplenishment
+                      ? 'Update Replenishment Note'
+                      : 'Mark Awaiting Replenishment'}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => setShowConfirmApproval(true)}
+                  disabled={isSubmitting || totalProposedApproval <= 0}
+                  className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-primary-foreground font-bold shadow-lg shadow-primary/20"
+                >
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                  {s.canPartialApprove || totalProposedApproval < summaryTotalRemainingToApprove
+                    ? `Approve Available (${totalProposedApproval} u)`
+                    : `Review & Approve (${totalProposedApproval} u)`}
+                </Button>
+              )}
             </>
           )
         ) : isApprovedStage && !isFulfilled && !isRejectedOrCancelled ? (
@@ -1005,16 +1284,16 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
                   Close
                 </Button>
               )}
-              {s.allOutOfStock && (
+              {s.canApprove && totalProposedApproval > 0 && (
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleRecordShortage}
-                  disabled={isSubmitting || !shortageNotes.trim()}
-                  className="flex-1 sm:flex-none border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                  onClick={() => setShowConfirmApproval(true)}
+                  disabled={isSubmitting}
+                  className="flex-1 sm:flex-none border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 font-bold"
                 >
-                  <AlertTriangle className="w-4 h-4 mr-1.5" />
-                  Save Shortage Note
+                  <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                  Approve Replenished (+{totalProposedApproval} u)
                 </Button>
               )}
               {s.canCancel && (
@@ -1031,7 +1310,7 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
               )}
             </div>
 
-            {!s.allOutOfStock && (
+            {s.canRelease && (
               <Button
                 type="button"
                 onClick={handleControlledRelease}
@@ -1055,6 +1334,45 @@ export function StockRequestReviewDetail({ entity, onClose, onRefresh }: StockRe
           </div>
         )}
       </div>
+      <RequisitionIssueSlipModal
+        isOpen={printRisOpen}
+        onClose={() => setPrintRisOpen(false)}
+        data={{
+          risNumber: review.RequestNumber,
+          office: facilityDisplay,
+          requestDate: review.RequestDate,
+          priority: review.Priority,
+          purpose: review.Purpose || '',
+          requestedByName: requesterDisplay,
+          requestedByDesignation: facilityDisplay,
+          requestedDate: review.RequestDate,
+          approvedByName: review.ReviewedByName || review.ApprovedByName || '',
+          approvedByDesignation: review.ReviewedByName || review.ApprovedByName ? 'Warehouse Administrator' : '',
+          approvedDate: review.ApprovedDate || review.ReviewedDate || '',
+          issuedByName: review.ReleasedByName || '',
+          issuedByDesignation: review.ReleasedByName ? 'Central Warehouse' : '',
+          issuedDate: review.LastReleasedDate || '',
+          items: (review.items || []).map((item: any) => {
+            const qtyIssued =
+              Number(item.QuantityReleased || 0) > 0
+                ? item.QuantityReleased
+                : Number(item.QuantityApproved || 0) > 0
+                  ? item.QuantityApproved
+                  : '';
+            const avail = Number(item.AvailableStock ?? 0);
+            const hasStock = avail > 0 || Number(item.QuantityApproved || 0) > 0 || Number(item.QuantityReleased || 0) > 0;
+            return {
+              date: review.RequestDate,
+              unitName: item.UnitName || '',
+              description: item.ProductName,
+              quantityRequested: item.QuantityRequested,
+              stockAvailable: hasStock,
+              quantityIssued: qtyIssued,
+              remarks: review.AdminRemarks || review.ShortageNotes || '',
+            };
+          }),
+        }}
+      />
     </div>
   );
 }

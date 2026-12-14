@@ -8,6 +8,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../../../components/ui/card';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'motion/react';
@@ -245,7 +246,7 @@ export function WarehouseReconciliation() {
       case 'Medium':
         return <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/20"><Info className="w-3.5 h-3.5" /> Medium</span>;
       default:
-        return <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/20">Low</span>;
+        return <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-muted-foreground border border-border">Low</span>;
     }
   };
 
@@ -427,36 +428,41 @@ export function WarehouseReconciliation() {
               />
             </div>
 
-            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {/* Status Filter */}
-              <select
+              <SelectBox
                 value={statusFilter}
-                onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
-                className="h-10 px-3 py-1.5 text-xs font-semibold rounded-xl border border-border/80 bg-background text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="Open">Open</option>
-                <option value="Under Review">Under Review</option>
-                <option value="Resolved">Resolved</option>
-                <option value="Accepted Exception">Accepted Exception</option>
-              </select>
+                onValueChange={(v) => { setStatusFilter(v); setCurrentPage(1); }}
+                searchable={false}
+                containerClassName="sm:w-44"
+                triggerClassName="text-xs font-semibold rounded-xl"
+                options={[
+                  { value: 'ALL', label: 'All Statuses' },
+                  { value: 'Open', label: 'Open' },
+                  { value: 'Under Review', label: 'Under Review' },
+                  { value: 'Resolved', label: 'Resolved' },
+                  { value: 'Accepted Exception', label: 'Accepted Exception' },
+                ]}
+              />
 
               {/* Issue Type Filter */}
-              <select
+              <SelectBox
                 value={issueTypeFilter}
-                onChange={(e) => { setIssueTypeFilter(e.target.value); setCurrentPage(1); }}
-                className="h-10 px-3 py-1.5 text-xs font-semibold rounded-xl border border-border/80 bg-background text-foreground shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="ALL">All Issue Types</option>
-                <option value="NEGATIVE_STOCK">Negative Stock</option>
-                <option value="BALANCE_MISMATCH">Balance Mismatch</option>
-                <option value="UNRECORDED_DISTRIBUTION_DEDUCTION">Unrecorded Outflow Deduction</option>
-                <option value="MISSING_RECEIVING_LEDGER">Missing Receiving Ledger</option>
-                <option value="MISSING_DISTRIBUTION_LEDGER">Missing Distribution Ledger</option>
-                <option value="EXPIRED_ACTIVE_STOCK">Expired Active Stock</option>
-                <option value="DUPLICATE_MOVEMENT">Duplicate Movement</option>
-                <option value="ORPHANED_BATCH">Orphaned Batch</option>
-              </select>
+                onValueChange={(v) => { setIssueTypeFilter(v); setCurrentPage(1); }}
+                containerClassName="sm:w-56"
+                triggerClassName="text-xs font-semibold rounded-xl"
+                options={[
+                  { value: 'ALL', label: 'All Issue Types' },
+                  { value: 'NEGATIVE_STOCK', label: 'Negative Stock' },
+                  { value: 'BALANCE_MISMATCH', label: 'Balance Mismatch' },
+                  { value: 'UNRECORDED_DISTRIBUTION_DEDUCTION', label: 'Unrecorded Outflow Deduction' },
+                  { value: 'MISSING_RECEIVING_LEDGER', label: 'Missing Receiving Ledger' },
+                  { value: 'MISSING_DISTRIBUTION_LEDGER', label: 'Missing Distribution Ledger' },
+                  { value: 'EXPIRED_ACTIVE_STOCK', label: 'Expired Active Stock' },
+                  { value: 'DUPLICATE_MOVEMENT', label: 'Duplicate Movement' },
+                  { value: 'ORPHANED_BATCH', label: 'Orphaned Batch' },
+                ]}
+              />
             </div>
           </div>
 

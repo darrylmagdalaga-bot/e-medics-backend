@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { UserCog, Shield, Users as UsersIcon, Edit2, Check, X, Eye, EyeOff, Plus, RefreshCw } from "lucide-react";
+import { UserCog, Shield, Users as UsersIcon, Edit2, Check, X, Eye, EyeOff, Plus, RefreshCw, User, KeyRound } from "lucide-react";
 import { toast } from "sonner";
+import { UserAvatar, AccountProfileModal } from "../../features/account";
 
 interface SettingsScreenProps {
   role?: string;
@@ -21,6 +22,43 @@ export function SettingsScreen({ role = "pharmacy" }: SettingsScreenProps) {
   const [activeTab, setActiveTab] = useState<"account" | "users" | "add">("account");
   const [usersList, setUsersList] = useState<UserData[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+
+  // My Account Modal State
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [accountModalTab, setAccountModalTab] = useState<'profile' | 'security'>('profile');
+  const [fullName, setFullName] = useState(() => (
+    typeof window !== 'undefined'
+      ? (localStorage.getItem('pharma_fullName') || localStorage.getItem('pharma_userName') || 'City Pharmacist')
+      : 'City Pharmacist'
+  ));
+  const [username, setUsername] = useState(() => (
+    typeof window !== 'undefined'
+      ? (localStorage.getItem('pharma_userName') || localStorage.getItem('username') || 'pharmacy')
+      : 'pharmacy'
+  ));
+  const [email, setEmail] = useState(() => (
+    typeof window !== 'undefined'
+      ? (localStorage.getItem('pharma_userEmail') || 'pharmacy@emedics.gov.ph')
+      : 'pharmacy@emedics.gov.ph'
+  ));
+  const [profilePhotoUrl, setProfilePhotoUrl] = useState<string | null>(() => (
+    typeof window !== 'undefined'
+      ? localStorage.getItem('pharma_profilePhotoUrl')
+      : null
+  ));
+
+  useEffect(() => {
+    const handleProfileUpdated = (e: any) => {
+      const p = e.detail;
+      if (p) {
+        if (p.fullName) setFullName(p.fullName);
+        if (p.email) setEmail(p.email);
+        setProfilePhotoUrl(p.profilePhotoUrl || null);
+      }
+    };
+    window.addEventListener('emedics-profile-updated', handleProfileUpdated);
+    return () => window.removeEventListener('emedics-profile-updated', handleProfileUpdated);
+  }, []);
 
   // Edit Modal State
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
@@ -150,15 +188,63 @@ export function SettingsScreen({ role = "pharmacy" }: SettingsScreenProps) {
       </div>
 
       {activeTab === "account" && (
-        <div className="bg-white rounded-[32px] border border-gray-100 p-8 shadow-sm max-w-xl">
-          <h2 className="text-xl font-black text-[#1a1a5e] mb-6">Account Information</h2>
-          <div className="space-y-4">
-            {[{ label: "Full Name", value: "CHD Admin" }, { label: "Username", value: "admin" }, { label: "Role", value: "System Administrator" }].map(f => (
-              <div key={f.label} className="space-y-1.5">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{f.label}</label>
-                <div className="px-4 py-3.5 bg-gray-50 rounded-2xl text-sm font-bold text-[#1a1a5e]">{f.value}</div>
+        <div className="bg-card rounded-[32px] border border-border p-6 sm:p-8 shadow-xs max-w-xl space-y-6">
+          <div className="flex items-center gap-4">
+            <UserAvatar
+              src={profilePhotoUrl}
+              name={fullName}
+              portal="pharmacy"
+              size="xl"
+              indicator
+            />
+            <div className="min-w-0">
+              <h2 className="text-xl font-black text-foreground truncate">{fullName}</h2>
+              <p className="text-xs text-muted-foreground truncate">{email}</p>
+              <span className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#DDF5E9] dark:bg-[#0F3D33] text-[#009B63] dark:text-[#00E69A] border border-[#009B63]/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#009B63]" />
+                {role === "admin" ? "System Administrator" : "City Pharmacy Personnel"}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {[
+              { label: "Full Name", value: fullName },
+              { label: "Username", value: `@${username}` },
+              { label: "System Role", value: role === "admin" ? "System Administrator" : "Pharmacy Personnel" },
+              { label: "Assigned Facility", value: "Catbalogan City Health Office" }
+            ].map(f => (
+              <div key={f.label} className="space-y-1">
+                <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{f.label}</label>
+                <div className="px-4 py-3 bg-secondary/60 rounded-xl text-xs font-bold text-foreground border border-border/50">{f.value}</div>
               </div>
             ))}
+          </div>
+
+          <div className="pt-2 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAccountModalTab('profile');
+                setIsAccountModalOpen(true);
+              }}
+              className="flex-1 py-3 px-4 rounded-xl text-xs font-bold text-white shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-all hover:opacity-90"
+              style={{ background: 'linear-gradient(135deg, #00C982 0%, #009B63 100%)' }}
+            >
+              <User className="w-4 h-4" />
+              <span>Edit Profile &amp; Photo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAccountModalTab('security');
+                setIsAccountModalOpen(true);
+              }}
+              className="py-3 px-4 rounded-xl text-xs font-bold border border-[#009B63]/30 text-[#009B63] dark:text-[#00E69A] bg-[#DDF5E9]/50 dark:bg-[#0F3D33]/40 hover:bg-[#DDF5E9] flex items-center justify-center gap-2 cursor-pointer transition-all"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>Change Password</span>
+            </button>
           </div>
         </div>
       )}
@@ -339,6 +425,18 @@ export function SettingsScreen({ role = "pharmacy" }: SettingsScreenProps) {
           </div>
         </div>
       )}
+      {/* Account Profile & Security Modal */}
+      <AccountProfileModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        portal={role === "admin" ? "warehouse" : "pharmacy"}
+        initialTab={accountModalTab}
+        onProfileUpdated={(updated) => {
+          setFullName(updated.fullName);
+          setEmail(updated.email || '');
+          setProfilePhotoUrl(updated.profilePhotoUrl || null);
+        }}
+      />
     </div>
   );
 }

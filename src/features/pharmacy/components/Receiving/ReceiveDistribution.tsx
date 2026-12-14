@@ -188,13 +188,13 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
   return (
     <div className="space-y-4">
       {/* Sub-Navigation Toggle: Incoming Transfers vs Stock Requests to Warehouse */}
-      <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl w-fit shadow-xs">
+      <div className="flex items-center gap-2 bg-card border border-border p-1.5 rounded-2xl w-fit shadow-xs">
         <button
           onClick={() => setSubView('incoming')}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer min-h-[40px] ${
             subView === 'incoming'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-[#009B63] dark:bg-[#00C982] text-white shadow-xs'
+              : 'text-muted-foreground hover:bg-secondary'
           }`}
         >
           <Inbox className="w-4 h-4" />
@@ -204,8 +204,8 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
           onClick={() => setSubView('requests')}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer min-h-[40px] ${
             subView === 'requests'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-[#009B63] dark:bg-[#00C982] text-white shadow-xs'
+              : 'text-muted-foreground hover:bg-secondary'
           }`}
         >
           <FileText className="w-4 h-4" />
@@ -222,7 +222,7 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
             <div
               className={`p-4 rounded-2xl flex items-center justify-between border shadow-xs ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                  ? 'bg-[#DDF5E9]/60 dark:bg-[#0F3D33]/70 border-[#009B63]/25 dark:border-[#00C982]/35 text-[#009B63] dark:text-[#00E69A]'
                   : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
               }`}
             >
@@ -244,20 +244,20 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
           )}
 
           {/* Header Info */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Inbox className="w-5 h-5 text-teal-600 shrink-0" />
+              <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
+                <Inbox className="w-5 h-5 text-[#009B63] dark:text-[#00E69A] shrink-0" />
                 <span>Warehouse Stock Transfers Awaiting Receipt</span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Verify physical counts, record any shortages or damaged units, and ingest accepted quantities into City Pharmacy inventory.
               </p>
             </div>
             <button
               onClick={fetchIssuedDistributions}
               disabled={loading}
-              className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto min-h-[40px]"
+              className="px-3.5 py-2 bg-secondary hover:bg-secondary/80 dark:bg-[#193336] dark:hover:bg-[#204044] text-foreground/90 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto min-h-[40px]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -266,17 +266,17 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
 
           {/* Issued Distributions List */}
           {loading ? (
-            <div className="py-12 text-center text-slate-500 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
+            <div className="py-12 text-center text-muted-foreground bg-card border border-border rounded-2xl shadow-xs">
               <div className="flex items-center justify-center gap-2">
-                <RefreshCw className="w-5 h-5 text-teal-600 animate-spin" />
+                <RefreshCw className="w-5 h-5 text-[#009B63] dark:text-[#00E69A] animate-spin" />
                 <span className="text-sm font-medium">Checking pending distributions...</span>
               </div>
             </div>
           ) : distributions.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs px-4">
-              <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">All Caught Up!</h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+            <div className="py-12 text-center text-muted-foreground bg-card border border-border rounded-2xl shadow-xs px-4">
+              <CheckCircle2 className="w-10 h-10 text-[#009B63] dark:text-[#00E69A] mx-auto mb-2" />
+              <h3 className="text-sm font-bold text-foreground">All Caught Up!</h3>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
                 There are no pending warehouse stock transfers waiting to be received right now.
               </p>
             </div>
@@ -285,7 +285,7 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
               {distributions.map((dist) => (
                 <div
                   key={dist.DistributionID}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between hover:border-teal-500/40 transition-all"
+                  className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between hover:border-teal-500/40 transition-all"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -298,34 +298,34 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 mt-4 text-xs">
-                      <div className="text-slate-500">Released Date:</div>
-                      <div className="font-medium text-slate-900 dark:text-white text-right">
+                      <div className="text-muted-foreground">Released Date:</div>
+                      <div className="font-medium text-foreground text-right">
                         {new Date(dist.ReleasedDate).toLocaleString()}
                       </div>
 
-                      <div className="text-slate-500">Released By:</div>
-                      <div className="font-medium text-slate-900 dark:text-white text-right">
+                      <div className="text-muted-foreground">Released By:</div>
+                      <div className="font-medium text-foreground text-right">
                         {dist.ReleasedByName || 'Warehouse Officer'}
                       </div>
 
-                      <div className="text-slate-500">Items / Total Units:</div>
-                      <div className="font-bold text-slate-900 dark:text-white text-right">
+                      <div className="text-muted-foreground">Items / Total Units:</div>
+                      <div className="font-bold text-foreground text-right">
                         {dist.TotalLineItems} line(s) · {dist.TotalQuantity} units
                       </div>
                     </div>
 
                     {dist.Remarks && (
-                      <div className="mt-3 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 italic">
+                      <div className="mt-3 text-xs bg-secondary/50 p-2.5 rounded-xl border border-border text-muted-foreground italic">
                         "{dist.Remarks}"
                       </div>
                     )}
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">Traceable Batch Ingestion</span>
+                  <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-muted-foreground">Traceable Batch Ingestion</span>
                     <button
                       onClick={() => openInspection(dist)}
-                      className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs min-h-[44px]"
+                      className="px-4 py-2.5 bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs min-h-[44px]"
                     >
                       <span>Inspect &amp; Receive</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -339,25 +339,25 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
           {/* Inspection & Confirmation Modal */}
           {selectedDist && (
             <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
+              <div className="bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
                 {/* Mobile Drag Handle */}
                 <div className="flex justify-center pt-3 pb-1 sm:hidden">
-                  <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full" />
+                  <div className="w-10 h-1 bg-border rounded-full" />
                 </div>
 
                 {/* Modal Header */}
-                <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-border flex items-center justify-between shrink-0">
                   <div>
-                    <div className="text-[10px] sm:text-xs font-semibold text-teal-600 dark:text-teal-400 uppercase tracking-wider">
+                    <div className="text-[10px] sm:text-xs font-semibold text-[#009B63] dark:text-[#00E69A] uppercase tracking-wider">
                       Warehouse Stock Transfer Receipt &amp; Physical Verification
                     </div>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-mono">
+                    <h3 className="text-base sm:text-lg font-bold text-foreground font-mono">
                       {selectedDist.DistributionNumber}
                     </h3>
                   </div>
                   <button
                     onClick={() => setSelectedDist(null)}
-                    className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-secondary text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -366,32 +366,32 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                 {/* Modal Body */}
                 <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
                   {/* Summary Metrics */}
-                  <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-3.5 border border-slate-100 dark:border-slate-800 text-xs grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="bg-secondary/50 rounded-2xl p-3.5 border border-border text-xs grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Issued Units</span>
-                      <span className="font-bold text-slate-900 dark:text-white text-sm">{totalIssued}</span>
+                      <span className="text-muted-foreground block text-[10px] uppercase">Issued Units</span>
+                      <span className="font-bold text-foreground text-sm">{totalIssued}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Accepted Units</span>
-                      <span className="font-bold text-teal-600 text-sm">{totalAccepted}</span>
+                      <span className="text-muted-foreground block text-[10px] uppercase">Accepted Units</span>
+                      <span className="font-bold text-[#009B63] dark:text-[#00E69A] text-sm">{totalAccepted}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Damaged</span>
+                      <span className="text-muted-foreground block text-[10px] uppercase">Damaged</span>
                       <span className="font-bold text-rose-600 text-sm">{totalDamaged}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Shortage</span>
+                      <span className="text-muted-foreground block text-[10px] uppercase">Shortage</span>
                       <span className="font-bold text-amber-600 text-sm">{totalShortage}</span>
                     </div>
                   </div>
 
                   <div>
-                    <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">
+                    <h4 className="text-xs font-bold text-foreground/90 uppercase tracking-wider mb-2">
                       Line Items &amp; Physical Count Verification ({detailItems.length})
                     </h4>
                     {loadingDetails ? (
-                      <div className="py-8 text-center text-slate-500 flex items-center justify-center gap-2">
-                        <RefreshCw className="w-4 h-4 text-teal-600 animate-spin" />
+                      <div className="py-8 text-center text-muted-foreground flex items-center justify-center gap-2">
+                        <RefreshCw className="w-4 h-4 text-[#009B63] dark:text-[#00E69A] animate-spin" />
                         <span className="text-xs">Loading batch information...</span>
                       </div>
                     ) : (
@@ -412,31 +412,31 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                               className={`p-3.5 rounded-2xl border transition-colors space-y-2.5 ${
                                 hasVariance
                                   ? 'border-amber-400 bg-amber-50/40 dark:bg-amber-950/20'
-                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+                                  : 'border-border bg-secondary/30'
                               }`}
                             >
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <div>
-                                  <div className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
+                                  <div className="font-bold text-xs sm:text-sm text-foreground">
                                     {item.ProductName}
                                   </div>
-                                  <div className="text-[11px] text-slate-500">{item.GenericName}</div>
+                                  <div className="text-[11px] text-muted-foreground">{item.GenericName}</div>
                                   <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px]">
-                                    <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                    <span className="font-mono font-semibold px-1.5 py-0.5 rounded bg-card border border-border">
                                       Lot: {item.LotNumber}
                                     </span>
-                                    <span className="text-slate-500">
+                                    <span className="text-muted-foreground">
                                       Exp: {new Date(item.ExpiryDate).toLocaleDateString()}
                                     </span>
-                                    <span className="font-bold text-slate-700 dark:text-slate-200">
+                                    <span className="font-bold text-foreground/90">
                                       Issued: {issued}
                                     </span>
                                   </div>
                                 </div>
 
-                                <div className="grid grid-cols-3 gap-2 sm:w-64 pt-2 sm:pt-0 border-t sm:border-0 border-slate-200/60 dark:border-slate-800">
+                                <div className="grid grid-cols-3 gap-2 sm:w-64 pt-2 sm:pt-0 border-t sm:border-0 border-border/60">
                                   <div>
-                                    <label className="text-[10px] font-bold uppercase text-teal-600 block">
+                                    <label className="text-[10px] font-bold uppercase text-[#009B63] dark:text-[#00E69A] block">
                                       Accepted
                                     </label>
                                     <input
@@ -452,7 +452,7 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                                           parseInt(e.target.value, 10) || 0
                                         )
                                       }
-                                      className="w-full mt-0.5 px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-center"
+                                      className="w-full mt-0.5 px-2 py-1.5 bg-card border border-border rounded-xl text-xs font-bold text-center"
                                     />
                                   </div>
                                   <div>
@@ -472,14 +472,14 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                                           parseInt(e.target.value, 10) || 0
                                         )
                                       }
-                                      className="w-full mt-0.5 px-2 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-center"
+                                      className="w-full mt-0.5 px-2 py-1.5 bg-card border border-border rounded-xl text-xs font-bold text-center"
                                     />
                                   </div>
                                   <div>
                                     <label className="text-[10px] font-bold uppercase text-amber-600 block">
                                       Shortage
                                     </label>
-                                    <div className="w-full mt-0.5 px-2 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-center text-amber-700 dark:text-amber-300">
+                                    <div className="w-full mt-0.5 px-2 py-1.5 bg-secondary border border-border rounded-xl text-xs font-bold text-center text-amber-700 dark:text-amber-300">
                                       {shortage}
                                     </div>
                                   </div>
@@ -498,7 +498,7 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                                       handleReasonChange(String(item.DistributionItemID), e.target.value)
                                     }
                                     placeholder="Explain shortage or damaged units..."
-                                    className="flex-1 px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-amber-400 rounded-xl text-xs"
+                                    className="flex-1 px-2.5 py-1.5 bg-card border border-amber-400 rounded-xl text-xs"
                                   />
                                 </div>
                               )}
@@ -510,7 +510,7 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-500 uppercase">
+                    <label className="text-[11px] font-semibold text-muted-foreground uppercase">
                       Receiving Verification Notes
                     </label>
                     <input
@@ -518,11 +518,11 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
                       value={remarksInput}
                       onChange={(e) => setRemarksInput(e.target.value)}
                       placeholder="Verification remarks..."
-                      className="w-full mt-1 px-3 py-2.5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                      className="w-full mt-1 px-3 py-2.5 bg-secondary/60 border border-border rounded-xl text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/20"
                     />
                   </div>
 
-                  <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/60 rounded-xl p-3 text-xs text-teal-800 dark:text-teal-300 flex items-start gap-2">
+                  <div className="bg-[#DDF5E9]/60 dark:bg-[#0F3D33]/70 border border-[#009B63]/25 dark:border-[#00C982]/35/60 rounded-xl p-3 text-xs text-[#009B63] dark:text-[#00E69A] flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       Only <strong>Accepted Quantities ({totalAccepted} units)</strong> will be added to active{' '}
@@ -533,20 +533,20 @@ export function ReceiveDistribution({ onDistributionReceived }: ReceiveDistribut
 
                 {/* Modal Footer */}
                 <div
-                  className="px-5 sm:px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50 dark:bg-slate-800/30 shrink-0"
+                  className="px-5 sm:px-6 py-4 border-t border-border flex items-center justify-end gap-3 bg-slate-50 dark:bg-slate-800/30 shrink-0"
                   style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 1rem)' }}
                 >
                   <button
                     onClick={() => setSelectedDist(null)}
                     disabled={receiving}
-                    className="px-4 py-2.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer min-h-[44px]"
+                    className="px-4 py-2.5 border border-border text-foreground/90 rounded-xl text-xs font-semibold hover:bg-secondary transition-colors cursor-pointer min-h-[44px]"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleConfirmReceive}
                     disabled={receiving || loadingDetails}
-                    className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50 min-h-[44px]"
+                    className="px-5 py-2.5 bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50 min-h-[44px]"
                   >
                     {receiving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                     <span>{receiving ? 'Receiving...' : 'Confirm Physical Receipt'}</span>

@@ -8,36 +8,44 @@ import { SelectBox } from '../../../../components/forms/SelectBox';
 import { Section } from '../../../../components/layout/Section';
 import { Column } from '../../../../components/tables/EnterpriseTable';
 
+const optSupStr = (max?: number, upper = false) =>
+  z.preprocess(
+    (v) => (v === null || v === undefined ? '' : String(v).trim()),
+    upper
+      ? (max ? z.string().max(max).toUpperCase().optional() : z.string().toUpperCase().optional())
+      : (max ? z.string().max(max).optional() : z.string().optional())
+  );
+
 // 1. Zod Schema for Validation
 const SupplierSchema = z.object({
   id: z.string().optional(),
-  supplierCode: z.string().trim().toUpperCase().optional(),
-  supplierName: z.string().min(1, "Supplier Name is required").max(200, "Maximum 200 characters").trim(),
-  businessName: z.string().max(200).trim().optional(),
-  supplierType: z.string().max(50).optional(),
+  supplierCode: optSupStr(50, true),
+  supplierName: z.preprocess((v) => (v === null || v === undefined ? '' : String(v)), z.string().min(1, "Supplier Name is required").max(200, "Maximum 200 characters").trim()),
+  businessName: optSupStr(200),
+  supplierType: optSupStr(50),
   status: z.enum(['Active', 'Inactive']).default('Active'),
   
-  contactPerson: z.string().max(100).optional(),
-  position: z.string().max(100).optional(),
-  email: z.string().email("Invalid email format").max(100).optional().or(z.literal('')),
-  telephone: z.string().max(50).optional(),
-  mobileNumber: z.string().max(50).optional(),
-  website: z.string().max(200).optional(),
+  contactPerson: optSupStr(100),
+  position: optSupStr(100),
+  email: z.preprocess((v) => (v === null || v === undefined ? '' : String(v).trim()), z.string().email("Invalid email format").max(100).optional().or(z.literal(''))),
+  telephone: optSupStr(50),
+  mobileNumber: optSupStr(50),
+  website: optSupStr(200),
 
-  street: z.string().max(200).optional(),
-  barangay: z.string().max(100).optional(),
-  municipalityCity: z.string().max(100).optional(),
-  province: z.string().max(100).optional(),
-  region: z.string().max(100).optional(),
-  postalCode: z.string().max(20).optional(),
-  country: z.string().max(100).optional(),
+  street: optSupStr(200),
+  barangay: optSupStr(100),
+  municipalityCity: optSupStr(100),
+  province: optSupStr(100),
+  region: optSupStr(100),
+  postalCode: optSupStr(20),
+  country: optSupStr(100),
 
-  businessPermitNumber: z.string().max(100).optional(),
-  tin: z.string().max(50).optional(),
-  fdaLicenseNumber: z.string().max(100).optional(),
-  licenseExpirationDate: z.string().optional().or(z.literal('')),
-  vatRegistered: z.boolean().default(false),
-  supplierCategory: z.string().max(50).optional(),
+  businessPermitNumber: optSupStr(100),
+  tin: optSupStr(50),
+  fdaLicenseNumber: optSupStr(100),
+  licenseExpirationDate: optSupStr(),
+  vatRegistered: z.coerce.boolean().default(false),
+  supplierCategory: optSupStr(50),
 });
 
 type SupplierFormData = z.infer<typeof SupplierSchema>;

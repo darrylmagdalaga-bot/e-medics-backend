@@ -17,6 +17,7 @@ import { Card } from '../../../components/ui/card';
 import { Input } from '../../../components/ui/input';
 import { Button } from '../../../components/ui/button';
 import { BarangayStockLot } from '../types';
+import { BhwSelectDropdown } from './BhwSelectDropdown';
 
 interface BarangayInventoryProps {
   inventory: BarangayStockLot[];
@@ -152,8 +153,8 @@ export function BarangayInventory({
       </div>
 
       {/* Compact Inventory Overview Strip */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        <Card className="p-3 sm:p-4 rounded-2xl border-border bg-card shadow-xs">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <Card className="p-2.5 sm:p-4 rounded-2xl border-border bg-card shadow-xs min-w-0 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-muted-foreground">Total Stock</span>
             <Boxes className="w-4 h-4 text-primary hidden sm:block" />
@@ -162,7 +163,7 @@ export function BarangayInventory({
           <p className="text-[10px] sm:text-[11px] text-muted-foreground truncate">{overviewStats.activeCount} usable lots</p>
         </Card>
 
-        <Card className="p-3 sm:p-4 rounded-2xl border-border bg-card shadow-xs">
+        <Card className="p-2.5 sm:p-4 rounded-2xl border-border bg-card shadow-xs min-w-0 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-muted-foreground">Low-Stock Lots</span>
             <AlertTriangle className="w-4 h-4 text-amber-500 hidden sm:block" />
@@ -171,7 +172,7 @@ export function BarangayInventory({
           <p className="text-[10px] sm:text-[11px] text-muted-foreground truncate">At or below reorder level</p>
         </Card>
 
-        <Card className="p-3 sm:p-4 rounded-2xl border-border bg-card shadow-xs">
+        <Card className="p-2.5 sm:p-4 rounded-2xl border-border bg-card shadow-xs min-w-0 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-muted-foreground">Expiry Watch</span>
             <Clock className="w-4 h-4 text-rose-500 hidden sm:block" />
@@ -206,22 +207,25 @@ export function BarangayInventory({
 
           <div className="w-full md:w-auto flex items-center gap-2">
             <span className="text-[11px] font-bold text-muted-foreground whitespace-nowrap hidden sm:inline">Sort:</span>
-            <select
-              value={sortBy}
-              onChange={(e: any) => setSortBy(e.target.value)}
-              className="w-full md:w-48 h-10 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              aria-label="Sort inventory"
-            >
-              <option value="expiry">FEFO (Earliest Expiry)</option>
-              <option value="name">Medicine Name (A-Z)</option>
-              <option value="stockDesc">Stock: High to Low</option>
-              <option value="stockAsc">Stock: Low to High</option>
-            </select>
+            <div className="w-full md:w-52">
+              <BhwSelectDropdown
+                value={sortBy}
+                onChange={(val) => setSortBy(val as any)}
+                ariaLabel="Sort inventory"
+                triggerClassName="min-h-[40px] sm:min-h-[40px]"
+                options={[
+                  { value: 'expiry', label: 'FEFO (Earliest Expiry)' },
+                  { value: 'name', label: 'Medicine Name (A–Z)' },
+                  { value: 'stockDesc', label: 'Stock: High to Low' },
+                  { value: 'stockAsc', label: 'Stock: Low to High' },
+                ]}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar flex-1">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-border/60 min-w-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar flex-1 min-w-0 max-w-full">
             {['ALL', 'Good', 'Warning', 'Critical', 'Expired'].map((st) => (
               <button
                 key={st}

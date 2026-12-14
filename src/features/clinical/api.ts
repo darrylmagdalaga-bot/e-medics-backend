@@ -7,6 +7,23 @@ import {
   ClinicalPrescription
 } from './types';
 
+export type PatientUpsertPayload = Partial<PatientRecord> & {
+  firstName?: string;
+  middleName?: string;
+  surname?: string;
+  birthDate?: string;
+  gender?: string;
+  civilStatus?: string;
+  barangay?: string;
+  detailedAddress?: string;
+  contactNumber?: string;
+  email?: string;
+  philHealthNumber?: string;
+  emergencyContactName?: string;
+  emergencyContactNumber?: string;
+  bloodType?: string;
+};
+
 export const clinicalApi = {
   // Dashboard
   getDashboardStats: async (): Promise<ClinicalDashboardStats> => {
@@ -32,7 +49,7 @@ export const clinicalApi = {
     return res.json();
   },
 
-  createPatient: async (data: Partial<PatientRecord>, userId: number = 1) => {
+  createPatient: async (data: PatientUpsertPayload, userId: number = 1) => {
     const res = await fetch(`${API_URL}/api/clinical/patients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -43,7 +60,7 @@ export const clinicalApi = {
     return result;
   },
 
-  updatePatient: async (patientId: number, data: Partial<PatientRecord>, userId: number = 1) => {
+  updatePatient: async (patientId: number, data: PatientUpsertPayload, userId: number = 1) => {
     const res = await fetch(`${API_URL}/api/clinical/patients/${patientId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

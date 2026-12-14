@@ -33,10 +33,10 @@ export function EntityFormDialog({
       maxWidth={maxWidth}
       footer={
         <>
-          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="w-full sm:w-auto">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="w-full sm:w-auto h-10 sm:h-9 rounded-xl font-semibold">
             Cancel
           </Button>
-          <Button type="submit" form="entity-form" disabled={isSaving} className="w-full sm:w-auto">
+          <Button type="submit" form="entity-form" disabled={isSaving} className="w-full sm:w-auto h-10 sm:h-9 rounded-xl font-bold">
             {isSaving ? 'Saving...' : 'Save Changes'}
           </Button>
         </>

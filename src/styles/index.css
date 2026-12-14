@@ -2,7 +2,23 @@
 @import './tailwind.css';
 @import './theme.css';
 
+/* Native select theme defense-in-depth */
+select {
+  color-scheme: light;
+}
+.dark select {
+  color-scheme: dark;
+}
+.dark select option {
+  background-color: #161E2E;
+  color: #F3F4F6;
+}
+
 @media print {
+  @page {
+    size: letter portrait;
+    margin: 8mm;
+  }
   body * {
     visibility: hidden;
   }
@@ -16,6 +32,8 @@
     top: 0;
     width: 100%;
     margin: 0;
-    padding: 16px;
+    padding: 8px;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 }

@@ -11,6 +11,7 @@ import {
     X
 } from 'lucide-react';
 import { pharmacyApi } from '../../api';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { StockMovementItem } from '../../types';
 
 export const StockMovements: React.FC = () => {
@@ -62,7 +63,7 @@ export const StockMovements: React.FC = () => {
             <div className="p-4 sm:p-5 rounded-2xl bg-card border border-border space-y-3 shadow-sm">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-emerald-500" />
+                        <Filter className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
                         <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
                             Inventory Movement Ledger Filters
                         </h3>
@@ -80,7 +81,7 @@ export const StockMovements: React.FC = () => {
                         <button
                             onClick={loadMovements}
                             disabled={loading}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
                         >
                             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                             <span>Refresh Ledger</span>
@@ -98,7 +99,7 @@ export const StockMovements: React.FC = () => {
                             onChange={e => setSearch(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && loadMovements()}
                             placeholder="Search medicine, reference #, or remarks..."
-                            className="w-full pl-9 pr-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500"
+                            className="w-full pl-9 pr-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-[#009B63] dark:focus:border-[#00C982]"
                         />
                     </div>
 
@@ -110,23 +111,25 @@ export const StockMovements: React.FC = () => {
                             onChange={e => setBatch(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && loadMovements()}
                             placeholder="Filter by Batch / Lot #..."
-                            className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 font-mono"
+                            className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-[#009B63] dark:focus:border-[#00C982] font-mono"
                         />
                     </div>
 
                     {/* Movement Type Filter */}
                     <div>
-                        <select
+                        <SelectBox
                             value={transactionType}
-                            onChange={e => setTransactionType(e.target.value)}
-                            className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-emerald-500"
-                        >
-                            <option value="">All Movement Types</option>
-                            <option value="RECEIPT">Inventory Receipt (Warehouse → Pharmacy)</option>
-                            <option value="DISPENSE">Medicine Dispensing (Patient)</option>
-                            <option value="REVERSAL">Transaction Reversal / Return</option>
-                            <option value="ADJUSTMENT">Stock Adjustment</option>
-                        </select>
+                            onValueChange={setTransactionType}
+                            searchable={false}
+                            triggerClassName="h-9 rounded-xl text-xs"
+                            options={[
+                                { value: '', label: 'All Movement Types' },
+                                { value: 'RECEIPT', label: 'Inventory Receipt (Warehouse → Pharmacy)' },
+                                { value: 'DISPENSE', label: 'Medicine Dispensing (Patient)' },
+                                { value: 'REVERSAL', label: 'Transaction Reversal / Return' },
+                                { value: 'ADJUSTMENT', label: 'Stock Adjustment' },
+                            ]}
+                        />
                     </div>
 
                     {/* Date Range */}
@@ -138,7 +141,7 @@ export const StockMovements: React.FC = () => {
                                 value={startDate}
                                 onChange={e => setStartDate(e.target.value)}
                                 title="Start Date"
-                                className="w-full pl-7 pr-2 py-2 bg-background border border-border rounded-xl text-[11px] text-foreground focus:outline-none focus:border-emerald-500"
+                                className="w-full pl-7 pr-2 py-2 bg-background border border-border rounded-xl text-[11px] text-foreground focus:outline-none focus:border-[#009B63] dark:focus:border-[#00C982]"
                             />
                         </div>
                         <div className="relative">
@@ -147,7 +150,7 @@ export const StockMovements: React.FC = () => {
                                 value={endDate}
                                 onChange={e => setEndDate(e.target.value)}
                                 title="End Date"
-                                className="w-full px-2 py-2 bg-background border border-border rounded-xl text-[11px] text-foreground focus:outline-none focus:border-emerald-500"
+                                className="w-full px-2 py-2 bg-background border border-border rounded-xl text-[11px] text-foreground focus:outline-none focus:border-[#009B63] dark:focus:border-[#00C982]"
                             />
                         </div>
                     </div>
@@ -168,7 +171,7 @@ export const StockMovements: React.FC = () => {
                     </div>
                     <button
                         onClick={loadMovements}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white text-xs font-bold shrink-0 cursor-pointer"
                     >
                         Retry Request
                     </button>
@@ -179,7 +182,7 @@ export const StockMovements: React.FC = () => {
             <div className="rounded-2xl bg-card border border-border overflow-hidden shadow-sm">
                 {loading ? (
                     <div className="p-12 text-center text-muted-foreground">
-                        <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-500" />
+                        <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-[#009B63] dark:text-[#00E69A]" />
                         <p className="text-xs font-semibold">Loading immutable pharmacy stock ledger...</p>
                     </div>
                 ) : movements.length === 0 ? (
@@ -211,7 +214,7 @@ export const StockMovements: React.FC = () => {
                                             <span
                                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black shrink-0 ${
                                                     isPositive
-                                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                                        ? 'bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] border border-emerald-500/30'
                                                         : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30'
                                                 }`}
                                             >
@@ -231,7 +234,7 @@ export const StockMovements: React.FC = () => {
 
                                         <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/60">
                                             <span>By: {m.CreatedByName || 'System'}</span>
-                                            <span>{new Date(m.CreatedDate || m.CreatedAt).toLocaleString()}</span>
+                                            <span>{m.CreatedDate || m.CreatedAt ? new Date(m.CreatedDate || m.CreatedAt || '').toLocaleString() : '—'}</span>
                                         </div>
 
                                         {m.Remarks && (
@@ -267,7 +270,7 @@ export const StockMovements: React.FC = () => {
                                         return (
                                             <tr key={m.MovementID || m.TransactionID} className="hover:bg-muted/30 transition-colors">
                                                 <td className="p-3.5 text-muted-foreground whitespace-nowrap">
-                                                    {new Date(m.CreatedDate || m.CreatedAt).toLocaleString()}
+                                                    {m.CreatedDate || m.CreatedAt ? new Date(m.CreatedDate || m.CreatedAt || '').toLocaleString() : '—'}
                                                 </td>
                                                 <td className="p-3.5 font-mono font-bold text-foreground whitespace-nowrap">
                                                     {m.ReferenceNumber}
@@ -276,7 +279,7 @@ export const StockMovements: React.FC = () => {
                                                     <span
                                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase border ${
                                                             isPositive
-                                                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                                                ? 'bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A] border-emerald-500/30'
                                                                 : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
                                                         }`}
                                                     >
@@ -303,7 +306,7 @@ export const StockMovements: React.FC = () => {
                                                 </td>
                                                 <td
                                                     className={`p-3.5 text-right font-black text-sm whitespace-nowrap ${
-                                                        isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-indigo-600 dark:text-indigo-400'
+                                                        isPositive ? 'text-[#009B63] dark:text-[#00E69A]' : 'text-indigo-600 dark:text-indigo-400'
                                                     }`}
                                                 >
                                                     {qtyVal > 0 ? `+${qtyVal.toLocaleString()}` : qtyVal.toLocaleString()}

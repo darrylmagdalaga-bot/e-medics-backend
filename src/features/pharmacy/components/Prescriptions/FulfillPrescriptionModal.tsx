@@ -136,29 +136,29 @@ export function FulfillPrescriptionModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
+      <div className="bg-card border border-border rounded-t-3xl sm:rounded-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden my-auto animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
         {/* Mobile Handle */}
         <div className="flex justify-center pt-3 pb-1 sm:hidden">
-          <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full" />
+          <div className="w-10 h-1 bg-border rounded-full" />
         </div>
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-teal-50/60 dark:bg-teal-950/20 shrink-0">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-border flex items-center justify-between bg-[#DDF5E9]/50 dark:bg-[#0F3D33]/60 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#009B63] dark:bg-[#00C982] text-white flex items-center justify-center font-bold shadow-xs">
               <Pill className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                <h3 className="text-base font-bold text-foreground">
                   Prescription Fulfillment & Dispensing
                 </h3>
                 {details?.prescription?.PrescriptionNumber && (
-                  <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300">
+                  <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-md bg-card dark:bg-[#101F21] border border-[#009B63]/25 dark:border-[#00C982]/35 text-[#009B63] dark:text-[#00E69A]">
                     {details.prescription.PrescriptionNumber}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-muted-foreground">
                 FEFO-compliant pharmacy stock allocation and physical inventory deduction.
               </p>
             </div>
@@ -166,7 +166,7 @@ export function FulfillPrescriptionModal({
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 text-muted-foreground hover:text-foreground rounded-xl hover:bg-secondary dark:hover:bg-[#193336] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -176,8 +176,8 @@ export function FulfillPrescriptionModal({
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           {loading ? (
             <div className="py-16 text-center space-y-3">
-              <RefreshCw className="w-8 h-8 text-teal-600 animate-spin mx-auto" />
-              <p className="text-sm font-medium text-slate-500">Checking pharmacy stock and FEFO batches...</p>
+              <RefreshCw className="w-8 h-8 text-[#009B63] dark:text-[#00E69A] animate-spin mx-auto" />
+              <p className="text-sm font-medium text-muted-foreground">Checking pharmacy stock and FEFO batches...</p>
             </div>
           ) : error && !dispenseResult ? (
             <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 flex items-center gap-3">
@@ -190,44 +190,44 @@ export function FulfillPrescriptionModal({
               <div className="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mx-auto shadow-xs">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
-              <div className="text-[10px] font-bold text-teal-600 uppercase tracking-wider">
+              <div className="text-[10px] font-bold text-[#009B63] dark:text-[#00E69A] uppercase tracking-wider">
                 Catbalogan City Health Office · Official Pharmacy Dispensing Voucher
               </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              <h3 className="text-lg font-bold text-foreground">
                 Prescription Dispensed Successfully!
               </h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
                 Stock has been deducted from eligible FEFO batches, transaction ledger recorded, and prescription status updated to{' '}
-                <strong className="text-teal-700 dark:text-teal-300 font-semibold">{dispenseResult.prescriptionStatus}</strong>.
+                <strong className="text-[#009B63] dark:text-[#00E69A] font-semibold">{dispenseResult.prescriptionStatus}</strong>.
               </p>
 
-              <div className="max-w-md mx-auto p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-left text-xs space-y-2">
+              <div className="max-w-md mx-auto p-4 bg-secondary/60 rounded-xl border border-border text-left text-xs space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Dispense Voucher #:</span>
-                  <span className="font-mono font-bold text-slate-900 dark:text-white">{dispenseResult.dispenseNumber}</span>
+                  <span className="text-muted-foreground">Dispense Voucher #:</span>
+                  <span className="font-mono font-bold text-foreground">{dispenseResult.dispenseNumber}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Prescription Status:</span>
+                  <span className="text-muted-foreground">Prescription Status:</span>
                   <span className="font-semibold px-2 py-0.5 rounded text-[11px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                     {dispenseResult.prescriptionStatus}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Line Items Fulfilled:</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">{dispenseResult.items?.length || 0} items</span>
+                  <span className="text-muted-foreground">Line Items Fulfilled:</span>
+                  <span className="font-semibold text-foreground">{dispenseResult.items?.length || 0} items</span>
                 </div>
               </div>
 
               <div className="flex justify-center gap-3 pt-3">
                 <button
                   onClick={() => window.print()}
-                  className="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-foreground/90 flex items-center gap-2 cursor-pointer hover:bg-secondary/70"
                 >
                   <Printer className="w-4 h-4" /> Print Voucher
                 </button>
                 <button
                   onClick={onClose}
-                  className="px-6 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+                  className="px-6 py-2 bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
                 >
                   Done & Close
                 </button>
@@ -236,43 +236,43 @@ export function FulfillPrescriptionModal({
           ) : details && (
             <>
               {/* Patient & Consultation Summary Card */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-xl p-4 border border-slate-200 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="bg-secondary/50 rounded-xl p-4 border border-border grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                 <div>
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] block mb-1">
+                  <span className="text-muted-foreground font-bold uppercase tracking-wider text-[10px] block mb-1">
                     Patient Information
                   </span>
-                  <div className="font-bold text-slate-900 dark:text-white text-sm">
+                  <div className="font-bold text-foreground text-sm">
                     {details.prescription.PatientName}
                   </div>
-                  <div className="text-slate-500 mt-0.5">
+                  <div className="text-muted-foreground mt-0.5">
                     {details.prescription.Age ? `${details.prescription.Age} yrs • ` : ''}
                     {details.prescription.Gender || ''} {details.prescription.Barangay ? `• Brgy. ${details.prescription.Barangay}` : ''}
                   </div>
                   {details.prescription.ContactNumber && (
-                    <div className="text-slate-500 text-[11px]">Tel: {details.prescription.ContactNumber}</div>
+                    <div className="text-muted-foreground text-[11px]">Tel: {details.prescription.ContactNumber}</div>
                   )}
                 </div>
 
                 <div>
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] block mb-1">
+                  <span className="text-muted-foreground font-bold uppercase tracking-wider text-[10px] block mb-1">
                     Clinical Encounter & Prescriber
                   </span>
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                  <div className="font-semibold text-foreground">
                     {details.prescription.PrescribingProviderName || 'Attending Physician'}
                   </div>
-                  <div className="text-slate-500 font-mono text-[11px] mt-0.5">
+                  <div className="text-muted-foreground font-mono text-[11px] mt-0.5">
                     Consultation #{details.prescription.EncounterNumber || details.prescription.EncounterID}
                   </div>
-                  <div className="text-slate-500 text-[11px]">
+                  <div className="text-muted-foreground text-[11px]">
                     Prescribed: {new Date(details.prescription.PrescriptionDate).toLocaleDateString()}
                   </div>
                 </div>
 
                 <div>
-                  <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] block mb-1">
+                  <span className="text-muted-foreground font-bold uppercase tracking-wider text-[10px] block mb-1">
                     Clinical Diagnosis & Status
                   </span>
-                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                  <div className="font-semibold text-foreground">
                     {details.prescription.ClinicalDiagnosis || 'Clinical Consultation'}
                   </div>
                   <div className="mt-1">
@@ -292,18 +292,18 @@ export function FulfillPrescriptionModal({
               {/* Prescribed Items Table */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-teal-600" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
                     Medication Items & FEFO Stock Allocation
                   </h4>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] text-muted-foreground">
                     FEFO allocates earliest-expiring batches first
                   </span>
                 </div>
 
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="border border-border rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-100/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase">
+                    <thead className="bg-secondary text-muted-foreground font-semibold border-b border-border text-[10px] uppercase">
                       <tr>
                         <th className="p-3">Medicine & Instructions</th>
                         <th className="p-3 text-center">Prescribed</th>
@@ -313,7 +313,7 @@ export function FulfillPrescriptionModal({
                         <th className="p-3 text-center w-36">Dispense Now</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+                    <tbody className="divide-y divide-border text-foreground">
                       {details.items.map((item) => {
                         const maxDispense = Math.max(0, Math.min(item.remainingQuantity, item.availableStock));
                         const currentQty = quantities[item.PrescriptionItemID] || 0;
@@ -322,13 +322,13 @@ export function FulfillPrescriptionModal({
 
                         return (
                           <React.Fragment key={item.PrescriptionItemID}>
-                            <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                            <tr className="hover:bg-secondary/40">
                               <td className="p-3">
-                                <div className="font-bold text-slate-900 dark:text-white">
+                                <div className="font-bold text-foreground">
                                   {item.MedicineName}
                                 </div>
                                 {item.GenericName && (
-                                  <div className="text-[10px] text-slate-400 italic">
+                                  <div className="text-[10px] text-muted-foreground italic">
                                     {item.GenericName}
                                   </div>
                                 )}
@@ -337,11 +337,11 @@ export function FulfillPrescriptionModal({
                                 </div>
                               </td>
 
-                              <td className="p-3 text-center font-bold text-slate-700 dark:text-slate-300">
+                              <td className="p-3 text-center font-bold text-foreground/90">
                                 {item.QuantityPrescribed}
                               </td>
 
-                              <td className="p-3 text-center font-bold text-emerald-600 dark:text-emerald-400">
+                              <td className="p-3 text-center font-bold text-[#009B63] dark:text-[#00E69A]">
                                 {item.QuantityDispensed}
                               </td>
 
@@ -374,7 +374,7 @@ export function FulfillPrescriptionModal({
 
                               <td className="p-3 text-center">
                                 {item.remainingQuantity === 0 ? (
-                                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                  <span className="text-[11px] font-bold text-[#009B63] dark:text-[#00E69A]">
                                     Fulfilled
                                   </span>
                                 ) : isStockOut ? (
@@ -393,7 +393,7 @@ export function FulfillPrescriptionModal({
                                         parseInt(e.target.value) || 0,
                                         maxDispense
                                       )}
-                                      className="w-16 p-1.5 text-center bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-900 dark:text-white"
+                                      className="w-16 p-1.5 text-center bg-card dark:bg-[#101F21] border border-border rounded-lg text-xs font-bold text-foreground"
                                     />
                                     <button
                                       type="button"
@@ -411,8 +411,8 @@ export function FulfillPrescriptionModal({
                             {/* FEFO Batches Breakdown preview */}
                             {item.batches && item.batches.length > 0 && currentQty > 0 && (
                               <tr className="bg-teal-50/30 dark:bg-teal-950/20 text-[11px]">
-                                <td colSpan={6} className="px-4 py-2 border-t border-slate-100 dark:border-slate-800/60 text-slate-500 dark:text-slate-400">
-                                  <span className="font-semibold text-teal-800 dark:text-teal-300">FEFO Allocation Order: </span>
+                                <td colSpan={6} className="px-4 py-2 border-t border-border/60 text-muted-foreground">
+                                  <span className="font-semibold text-[#009B63] dark:text-[#00E69A]">FEFO Allocation Order: </span>
                                   {item.batches.map((b, idx) => (
                                     <span key={b.StockID} className="inline-block mr-3">
                                       Lot <strong>{b.LotNumber}</strong> (Exp: {new Date(b.ExpiryDate).toLocaleDateString()}, Avail: {b.Quantity})
@@ -431,9 +431,9 @@ export function FulfillPrescriptionModal({
               </div>
 
               {/* Dispensing Remarks & Outcome Preview */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="bg-secondary/50 p-4 rounded-xl border border-border space-y-3">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block mb-1">
                     Pharmacist Dispensing Remarks (Optional)
                   </label>
                   <input
@@ -441,20 +441,20 @@ export function FulfillPrescriptionModal({
                     placeholder="e.g. Dispensed with patient counseling; advised to complete 7-day course"
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
-                    className="w-full p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white"
+                    className="w-full p-2 bg-card border border-border rounded-lg text-xs text-foreground"
                   />
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border text-xs">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-teal-600" />
-                    <span className="text-slate-600 dark:text-slate-300">
+                    <ShieldCheck className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
+                    <span className="text-muted-foreground">
                       Total Units to Dispense Now: <strong className="text-teal-700 dark:text-teal-400 text-sm">{totalUnitsToDispense} units</strong>
                     </span>
                   </div>
 
                   <div className="text-right">
-                    <span className="text-slate-500">Resulting Prescription Status: </span>
+                    <span className="text-muted-foreground">Resulting Prescription Status: </span>
                     <strong className={`font-semibold ${willBeFullyDispensed ? 'text-emerald-600' : 'text-blue-600'}`}>
                       {totalUnitsToDispense === 0 ? details.prescription.Status : willBeFullyDispensed ? 'Fully Dispensed' : 'Partially Dispensed'}
                     </strong>
@@ -467,12 +467,12 @@ export function FulfillPrescriptionModal({
 
         {/* Footer Actions */}
         {!dispenseResult && details && (
-          <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/40">
+          <div className="px-6 py-4 border-t border-border flex items-center justify-between bg-secondary/40">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="px-4 py-2 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-4 py-2 border border-border text-foreground/90 rounded-xl text-xs font-semibold cursor-pointer hover:bg-secondary"
             >
               Cancel
             </button>
@@ -481,7 +481,7 @@ export function FulfillPrescriptionModal({
               type="button"
               disabled={submitting || totalUnitsToDispense <= 0}
               onClick={handleDispense}
-              className="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+              className="px-6 py-2.5 bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
             >
               {submitting ? (
                 <>

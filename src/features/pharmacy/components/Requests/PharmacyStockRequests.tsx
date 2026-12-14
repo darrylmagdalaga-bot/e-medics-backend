@@ -16,12 +16,16 @@ import {
   Building2,
   Layers,
   Sparkles,
-  Info
+  Info,
+  Printer
 } from 'lucide-react';
 import { pharmacyApi } from '../../api';
 import { PharmacyStockRequest, PharmacyStockRequestItem, PharmacyRequestableMedicine } from '../../types';
 import { PharmacyTab } from '../Layout/PharmacyLayout';
 import { PharmacyMedicineSelector } from './PharmacyMedicineSelector';
+import { SelectBox } from '../../../../components/forms/SelectBox';
+import { RequisitionIssueSlipModal, RisPrintData } from '../../../../components/print/RequisitionIssueSlipModal';
+import { toast } from 'sonner';
 
 interface PharmacyStockRequestsProps {
   onNavigate?: (tab: PharmacyTab) => void;
@@ -50,6 +54,9 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [expandedItems, setExpandedItems] = useState<Record<number, PharmacyStockRequestItem[]>>({});
   const [loadingItems, setLoadingItems] = useState<Record<number, boolean>>({});
+  const [risPreviewOpen, setRisPreviewOpen] = useState(false);
+  const [risLoading, setRisLoading] = useState(false);
+  const [risData, setRisData] = useState<RisPrintData | null>(null);
 
   const loadData = async () => {
     try {
@@ -141,10 +148,108 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
     }, 0);
   }, [requestItems, medicines]);
 
+  const handlePrintDraftRequest = () => {
+    const validLines = requestItems.filter((i) => i.medicineId > 0);
+    if (validLines.length === 0) {
+      toast.error('Please select at least one medicine before opening Print Preview.');
+      return;
+    }
+
+    const mappedItems = validLines.map((line) => {
+      const med = medicines.find((m) => Number(m.id || m.MedicineID) === Number(line.medicineId));
+      const whAvail = Number(med?.warehouseStock ?? 0);
+      const reqQty = Number(line.quantity) || '';
+      return {
+        date: new Date().toISOString(),
+        unitName: med?.unitName || med?.UnitName || '',
+        description: med?.productName || med?.ProductName || `Medicine #${line.medicineId}`,
+        quantityRequested: reqQty,
+        stockAvailable: med ? whAvail > 0 : null,
+        quantityIssued: '',
+        remarks: remarks.trim() || '',
+      };
+    });
+
+    setRisData({
+      risNumber: '',
+      office: 'City Health Pharmacy',
+      requestDate: new Date().toISOString(),
+      priority,
+      purpose: purpose.trim() || 'City Pharmacy Monthly Replenishment',
+      requestedByDesignation: 'City Pharmacy',
+      items: mappedItems,
+    });
+    setRisLoading(false);
+    setRisPreviewOpen(true);
+  };
+
+  const handlePrintExistingRequest = async (req: PharmacyStockRequest) => {
+    setRisPreviewOpen(true);
+    let items = expandedItems[req.StockRequestID];
+    if (!items) {
+      setRisLoading(true);
+      try {
+        const details = await pharmacyApi.getStockRequestDetails(req.StockRequestID);
+        items = details.items || [];
+        setExpandedItems((prev) => ({ ...prev, [req.StockRequestID]: items }));
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to load request items for printing.');
+        setRisPreviewOpen(false);
+        setRisLoading(false);
+        return;
+      } finally {
+        setRisLoading(false);
+      }
+    }
+
+    setRisData({
+      risNumber: req.RequestNumber,
+      office: req.FacilityName || 'City Health Pharmacy',
+      requestDate: req.CreatedDate,
+      priority: req.Priority,
+      purpose: req.Purpose || 'City Pharmacy Replenishment',
+      requestedByName: req.RequestedByName || '',
+      requestedByDesignation: 'City Pharmacy',
+      requestedDate: req.CreatedDate,
+      approvedByName: req.ApprovedByName || '',
+      approvedByDesignation: req.ApprovedByName ? 'Warehouse Administrator' : '',
+      approvedDate: req.ApprovedDate || '',
+      issuedByDesignation: 'Central Warehouse',
+      receivedByDesignation: 'City Pharmacy',
+      items: (items || []).map((line) => {
+        const hasAvailInfo = typeof line.AvailableStock === 'number';
+        const isApprovedOrReleased = Number(line.QuantityApproved || 0) > 0 || Number(line.QuantityReleased || 0) > 0;
+        const stockAvailable = hasAvailInfo
+          ? line.AvailableStock! > 0 || isApprovedOrReleased
+          : isApprovedOrReleased
+            ? true
+            : null;
+        const issuedQty =
+          Number(line.QuantityReleased || 0) > 0
+            ? line.QuantityReleased
+            : Number(line.QuantityApproved || 0) > 0
+              ? line.QuantityApproved
+              : '';
+
+        return {
+          date: req.CreatedDate,
+          unitName: line.UnitName || '',
+          description: line.ProductName,
+          quantityRequested: line.QuantityRequested,
+          stockAvailable,
+          quantityIssued: issuedQty,
+          remarks: req.AdminRemarks || req.ShortageNotes || '',
+        };
+      }),
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!purpose.trim()) {
-      setFeedback({ type: 'error', message: 'Please provide a purpose for the stock request.' });
+      const msg = 'Please provide a purpose for the stock request.';
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
       return;
     }
 
@@ -156,10 +261,9 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       }));
 
     if (sanitizedItems.length === 0) {
-      setFeedback({
-        type: 'error',
-        message: 'Please select at least one medicine and specify a valid quantity greater than zero.',
-      });
+      const msg = 'Please select at least one medicine and specify a valid quantity greater than zero.';
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
       return;
     }
 
@@ -168,10 +272,9 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       i => (i.medicineId === 0 && (Number(i.quantity) > 0)) || (i.medicineId > 0 && (!i.quantity || Number(i.quantity) <= 0))
     );
     if (hasIncompleteRow) {
-      setFeedback({
-        type: 'error',
-        message: 'Please complete or remove any incomplete medicine line items before submitting.',
-      });
+      const msg = 'Please complete or remove any incomplete medicine line items before submitting.';
+      setFeedback({ type: 'error', message: msg });
+      toast.error(msg);
       return;
     }
 
@@ -185,10 +288,9 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
         remarks: remarks.trim() || undefined,
         items: sanitizedItems,
       });
-      setFeedback({
-        type: 'success',
-        message: `Stock Request ${res.requestNumber} submitted (${res.status}) to Central Warehouse for administrative review.`,
-      });
+      const successMsg = `Stock Request ${res.requestNumber} submitted (${res.status}) to Central Warehouse for administrative review.`;
+      setFeedback({ type: 'success', message: successMsg });
+      toast.success(successMsg);
       setIsModalOpen(false);
       setPurpose('City Pharmacy Monthly Replenishment');
       setRequiredDate('');
@@ -197,7 +299,9 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       await loadData();
       if (onRequestCreated) onRequestCreated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Failed to submit stock request' });
+      const errMsg = err?.message || 'Failed to submit stock request';
+      setFeedback({ type: 'error', message: errMsg });
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }
@@ -218,8 +322,8 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
         matchStatus = ['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(ns);
       } else if (statusFilter === 'APPROVED') {
         matchStatus = ['APPROVED', 'RESERVED', 'READY_FOR_FULFILLMENT'].includes(ns);
-      } else if (statusFilter === 'STOCK_UNAVAILABLE') {
-        matchStatus = ns === 'STOCK_UNAVAILABLE';
+      } else if (statusFilter === 'STOCK_UNAVAILABLE' || statusFilter === 'AWAITING_REPLENISHMENT') {
+        matchStatus = ['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(ns);
       } else if (statusFilter === 'PARTIALLY_FULFILLED') {
         matchStatus = ['PARTIALLY_FULFILLED', 'PARTIALLY_APPROVED', 'PARTIALLY_RECEIVED'].includes(ns);
       } else if (statusFilter === 'ISSUED') {
@@ -240,7 +344,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       case 'COMPLETED':
       case 'RECEIVED':
         return (
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] border border-emerald-500/30">
             {ns === 'FULFILLED' ? 'Fulfilled' : st}
           </span>
         );
@@ -248,17 +352,23 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       case 'READY_FOR_FULFILLMENT':
       case 'RESERVED':
         return (
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30">
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/15 text-[#009B63] dark:text-[#00E69A] border border-teal-500/30">
             {ns === 'READY_FOR_FULFILLMENT' ? 'Ready for Fulfillment' : 'Approved'}
           </span>
         );
+      case 'AWAITING_REPLENISHMENT':
       case 'STOCK_UNAVAILABLE':
         return (
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-            Stock Unavailable (Approved)
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-500/15 text-orange-600 dark:text-orange-400 border border-orange-500/30">
+            Awaiting Replenishment
           </span>
         );
       case 'PARTIALLY_APPROVED':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+            Partially Approved
+          </span>
+        );
       case 'PARTIALLY_FULFILLED':
       case 'PARTIALLY_RECEIVED':
         return (
@@ -308,7 +418,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
         >
           <div className="flex items-center gap-2.5 text-xs font-bold">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#009B63] dark:text-[#00E69A] shrink-0" />
             ) : (
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
             )}
@@ -334,25 +444,28 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search request #, purpose..."
-              className="w-full pl-9 pr-3 py-2 bg-muted/40 border border-border rounded-xl text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+              className="w-full pl-9 pr-3 py-2 bg-muted/40 border border-border rounded-xl text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/40 focus:border-[#009B63] dark:focus:border-[#00C982]"
             />
           </div>
 
-          <select
+          <SelectBox
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-muted/40 border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="SUBMITTED">Submitted / Under Review</option>
-            <option value="APPROVED">Approved</option>
-            <option value="STOCK_UNAVAILABLE">Stock Unavailable</option>
-            <option value="PARTIALLY_FULFILLED">Partially Fulfilled</option>
-            <option value="ISSUED">Issued / In Transit</option>
-            <option value="FULFILLED">Fulfilled / Completed</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
+            onValueChange={setStatusFilter}
+            searchable={false}
+            containerClassName="w-44"
+            triggerClassName="h-9 rounded-xl text-xs font-semibold bg-muted/40"
+            options={[
+              { value: 'ALL', label: 'All Statuses' },
+              { value: 'SUBMITTED', label: 'Submitted / Under Review' },
+              { value: 'APPROVED', label: 'Approved' },
+              { value: 'STOCK_UNAVAILABLE', label: 'Stock Unavailable' },
+              { value: 'PARTIALLY_FULFILLED', label: 'Partially Fulfilled' },
+              { value: 'ISSUED', label: 'Issued / In Transit' },
+              { value: 'FULFILLED', label: 'Fulfilled / Completed' },
+              { value: 'REJECTED', label: 'Rejected' },
+              { value: 'CANCELLED', label: 'Cancelled' },
+            ]}
+          />
 
           <button
             type="button"
@@ -361,14 +474,14 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
             className="p-2 rounded-xl border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
             title="Reload Stock Requests"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-emerald-500' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#009B63] dark:text-[#00E69A]' : ''}`} />
           </button>
         </div>
 
         <button
           type="button"
           onClick={handleOpenModal}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+          className="px-4 py-2.5 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>New Stock Request</span>
@@ -379,7 +492,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       <div className="space-y-3">
         {loading && requests.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground text-xs">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-500" />
+            <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-[#009B63] dark:text-[#00E69A]" />
             Loading pharmacy stock requests...
           </div>
         ) : filteredRequests.length === 0 ? (
@@ -395,7 +508,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
               <button
                 type="button"
                 onClick={handleOpenModal}
-                className="mt-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 cursor-pointer"
+                className="mt-2 px-4 py-2 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-sm shadow-emerald-600/20 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create First Request</span>
@@ -418,7 +531,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                   className="p-4 sm:p-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none"
                 >
                   <div className="flex items-start sm:items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 font-bold">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-[#009B63] dark:text-[#00E69A] flex items-center justify-center shrink-0 font-bold">
                       <FileText className="w-4 h-4" />
                     </div>
                     <div>
@@ -457,17 +570,29 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                       <span className="block text-[10px] uppercase font-bold text-muted-foreground/70">
                         Line Items
                       </span>
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="font-bold text-[#009B63] dark:text-[#00E69A]">
                         {req.ItemCount || 0} items
                       </span>
                     </div>
 
                     <button
                       type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePrintExistingRequest(req);
+                      }}
+                      title="Print Requisition and Issue Slip (RIS)"
+                      className="p-2 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
                       className="p-1 rounded-lg text-muted-foreground hover:text-foreground"
                     >
                       {isExpanded ? (
-                        <ChevronDown className="w-4 h-4 text-emerald-500" />
+                        <ChevronDown className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
                       ) : (
                         <ChevronRight className="w-4 h-4" />
                       )}
@@ -541,7 +666,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                         {onNavigate && (
                           <button
                             type="button"
-                            onClick={() => onNavigate('receiving')}
+                            onClick={() => onNavigate('receive')}
                             className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
                           >
                             <Package className="w-3.5 h-3.5" />
@@ -551,25 +676,35 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between text-xs pt-1">
+                    <div className="flex items-center justify-between gap-2 text-xs pt-1 flex-wrap">
                       <span className="font-bold text-foreground">
                         Requested Medicines & Fulfillment Allocation
                       </span>
-                      {req.DistributionNumber && onNavigate && (
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => onNavigate('receiving')}
-                          className="text-[11px] font-bold text-emerald-500 hover:underline flex items-center gap-1"
+                          onClick={() => handlePrintExistingRequest(req)}
+                          className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Truck className="w-3 h-3" />
-                          <span>Distribution #{req.DistributionNumber}</span>
+                          <Printer className="w-3 h-3" />
+                          <span>Print RIS Hard Copy</span>
                         </button>
-                      )}
+                        {req.DistributionNumber && onNavigate && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('receive')}
+                            className="text-[11px] font-bold text-[#009B63] dark:text-[#00E69A] hover:underline flex items-center gap-1"
+                          >
+                            <Truck className="w-3 h-3" />
+                            <span>Distribution #{req.DistributionNumber}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {isItemsLoading ? (
                       <div className="py-4 text-center text-xs text-muted-foreground">
-                        <RefreshCw className="w-4 h-4 animate-spin mx-auto mb-1 text-emerald-500" />
+                        <RefreshCw className="w-4 h-4 animate-spin mx-auto mb-1 text-[#009B63] dark:text-[#00E69A]" />
                         Loading requested items...
                       </div>
                     ) : items.length === 0 ? (
@@ -609,7 +744,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                                 {line.QuantityRequested}
                               </div>
                               <div className="col-span-2 text-right font-mono">
-                                <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                <span className="font-bold text-[#009B63] dark:text-[#00E69A]">
                                   {line.QuantityApproved ?? 'Pending'}
                                 </span>
                               </div>
@@ -619,7 +754,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                                 </span>
                               </div>
                               <div className="col-span-12 sm:col-span-2 text-right font-mono text-[11px]">
-                                <span className={rem > 0 ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-emerald-500 font-bold'}>
+                                <span className={rem > 0 ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-[#009B63] dark:text-[#00E69A] font-bold'}>
                                   Rem: {rem}
                                 </span>
                                 {typeof line.AvailableStock === 'number' && (
@@ -645,13 +780,14 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
+            noValidate
             onSubmit={handleSubmit}
             className="bg-card border border-border rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200 my-auto"
           >
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-600/20 flex items-center justify-center font-bold shrink-0">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#009B63] to-[#00C982] text-white shadow-md shadow-emerald-600/20 flex items-center justify-center font-bold shrink-0">
                   <Send className="w-5 h-5" />
                 </div>
                 <div>
@@ -675,10 +811,27 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
 
             {/* Modal Body */}
             <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 custom-scrollbar">
+              {/* Modal Error Alert (visible inside modal whenever validation or API fails) */}
+              {feedback?.type === 'error' && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                    <span>{feedback.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFeedback(null)}
+                    className="p-0.5 hover:opacity-75"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* SECTION 1 — REQUEST INFORMATION */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black flex items-center justify-center">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] text-[10px] font-black flex items-center justify-center">
                     1
                   </span>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -691,15 +844,17 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                     <label className="text-xs font-bold text-foreground block mb-1.5">
                       Priority Level <span className="text-destructive">*</span>
                     </label>
-                    <select
+                    <SelectBox
                       value={priority}
-                      onChange={(e) => setPriority(e.target.value as any)}
-                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
-                    >
-                      <option value="Routine">Routine (Regular Monthly Stock)</option>
-                      <option value="Urgent">Urgent (Low Critical Stock)</option>
-                      <option value="Emergency">Emergency (Immediate Out of Stock)</option>
-                    </select>
+                      onValueChange={(v) => setPriority(v as any)}
+                      searchable={false}
+                      triggerClassName="rounded-xl text-xs sm:text-sm font-semibold"
+                      options={[
+                        { value: 'Routine', label: 'Routine (Regular Monthly Stock)' },
+                        { value: 'Urgent', label: 'Urgent (Low Critical Stock)' },
+                        { value: 'Emergency', label: 'Emergency (Immediate Out of Stock)' },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -711,7 +866,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                       value={purpose}
                       onChange={(e) => setPurpose(e.target.value)}
                       placeholder="e.g. City Pharmacy Monthly Replenishment"
-                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/40 focus:border-[#009B63] dark:focus:border-[#00C982]"
                     />
                   </div>
 
@@ -723,7 +878,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                       type="date"
                       value={requiredDate}
                       onChange={(e) => setRequiredDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/40 focus:border-[#009B63] dark:focus:border-[#00C982]"
                     />
                   </div>
 
@@ -736,7 +891,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                       value={remarks}
                       onChange={(e) => setRemarks(e.target.value)}
                       placeholder="Clinical need, buffer stock note, etc."
-                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                      className="w-full px-3.5 py-2.5 bg-background border border-input rounded-xl text-xs sm:text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#009B63] dark:focus:ring-[#00E69A]/40 focus:border-[#009B63] dark:focus:border-[#00C982]"
                     />
                   </div>
                 </div>
@@ -746,7 +901,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black flex items-center justify-center">
+                    <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] text-[10px] font-black flex items-center justify-center">
                       2
                     </span>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -757,7 +912,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                   <button
                     type="button"
                     onClick={handleAddItem}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition-colors inline-flex items-center gap-1.5 border border-emerald-500/25 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-[#009B63] dark:text-[#00E69A] text-xs font-bold transition-colors inline-flex items-center gap-1.5 border border-emerald-500/25 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Medicine</span>
@@ -766,7 +921,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
 
                 {loadingMeds ? (
                   <div className="p-8 text-center text-muted-foreground text-xs bg-muted/10 rounded-2xl border border-dashed border-border">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-500" />
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#009B63] dark:text-[#00E69A]" />
                     Loading authoritative medicine catalog...
                   </div>
                 ) : (
@@ -853,7 +1008,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                                 <div className="flex flex-wrap items-center gap-3">
                                   <span>
                                     Pharmacy Usable:{' '}
-                                    <strong className={selectedMed.pharmacyStock > 0 ? 'text-emerald-500 font-bold' : 'text-rose-500 font-bold'}>
+                                    <strong className={selectedMed.pharmacyStock > 0 ? 'text-[#009B63] dark:text-[#00E69A] font-bold' : 'text-rose-500 font-bold'}>
                                       {selectedMed.pharmacyStock.toLocaleString()}
                                     </strong>
                                   </span>
@@ -869,7 +1024,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                                       <span>•</span>
                                       <span>
                                         Estimated Shortage:{' '}
-                                        <strong className={lineShortage > 0 ? 'text-amber-500 font-bold' : 'text-emerald-500 font-bold'}>
+                                        <strong className={lineShortage > 0 ? 'text-amber-500 font-bold' : 'text-[#009B63] dark:text-[#00E69A] font-bold'}>
                                           {lineShortage.toLocaleString()}
                                         </strong>
                                       </span>
@@ -902,7 +1057,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
               {/* SECTION 3 — REQUEST SUMMARY */}
               <div className="p-4 rounded-2xl bg-muted/20 border border-border/60 space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black flex items-center justify-center">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] text-[10px] font-black flex items-center justify-center">
                     3
                   </span>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -924,7 +1079,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                     <span className="text-[10px] uppercase font-bold text-muted-foreground block">
                       Total Units Requested
                     </span>
-                    <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
+                    <span className="text-base sm:text-lg font-black text-[#009B63] dark:text-[#00E69A]">
                       {totalRequestedUnits.toLocaleString()} units
                     </span>
                   </div>
@@ -933,7 +1088,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                     <span className="text-[10px] uppercase font-bold text-muted-foreground block">
                       Estimated WH Shortage
                     </span>
-                    <span className={`text-base sm:text-lg font-black ${totalEstimatedShortage > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                    <span className={`text-base sm:text-lg font-black ${totalEstimatedShortage > 0 ? 'text-amber-500' : 'text-[#009B63] dark:text-[#00E69A]'}`}>
                       {totalEstimatedShortage.toLocaleString()} units
                     </span>
                   </div>
@@ -945,7 +1100,7 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
                 </div>
 
                 <div className="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-muted-foreground mt-2">
-                  <Info className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <Info className="w-4 h-4 text-[#009B63] dark:text-[#00E69A] shrink-0 mt-0.5" />
                   <span>
                     Requests can be submitted even when Central Warehouse stock is zero. Warehouse Administrators review and approve the request first; physical stock release happens separately only when eligible batches are available.
                   </span>
@@ -954,36 +1109,56 @@ export function PharmacyStockRequests({ onNavigate, onRequestCreated }: Pharmacy
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 sm:p-5 border-t border-border bg-muted/30 flex items-center justify-end gap-3 shrink-0">
+            <div className="p-4 sm:p-5 border-t border-border bg-muted/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                disabled={isSubmitting}
-                className="px-4 py-2.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                onClick={handlePrintDraftRequest}
+                disabled={isSubmitting || selectedMedicinesCount === 0}
+                className="px-3.5 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                title="Preview & Print Hard Copy Requisition and Issue Slip (RIS)"
               >
-                Cancel
+                <Printer className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
+                <span>Print Request</span>
               </button>
-              <button
-                type="submit"
-                disabled={isSubmitting || selectedMedicinesCount === 0 || totalRequestedUnits === 0}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-black flex items-center gap-2 shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {isSubmitting ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Submitting Request...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Submit Stock Request</span>
-                  </>
-                )}
-              </button>
+
+              <div className="flex items-center gap-3 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || selectedMedicinesCount === 0 || totalRequestedUnits === 0}
+                  className="px-6 py-2.5 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white text-xs sm:text-sm font-black flex items-center gap-2 shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Submitting Request...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>Submit Stock Request</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </form>
         </div>
       )}
+
+      <RequisitionIssueSlipModal
+        isOpen={risPreviewOpen}
+        onClose={() => setRisPreviewOpen(false)}
+        data={risData}
+        isLoading={risLoading}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { SelectBox } from '../../components/forms/SelectBox';
 import { toast } from 'sonner';
 import { API_URL } from '../../app/api-config';
 
@@ -418,28 +419,34 @@ export function AccountManagement({ role = 'admin', userId = 1 }: AccountManagem
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full md:w-auto">
-            <select
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <SelectBox
               value={roleFilter}
-              onChange={e => setRoleFilter(e.target.value)}
-              className="h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-            >
-              <option value="ALL">All Roles</option>
-              <option value="Barangay Health Worker">Barangay Health Worker</option>
-              <option value="Warehouse Staff">Warehouse Staff</option>
-              <option value="Pharmacy Staff">Pharmacy Staff</option>
-              <option value="Administrator">Administrator</option>
-            </select>
+              onValueChange={setRoleFilter}
+              searchable={false}
+              containerClassName="w-48"
+              triggerClassName="rounded-xl border-border/60 text-xs"
+              options={[
+                { value: 'ALL', label: 'All Roles' },
+                { value: 'Barangay Health Worker', label: 'Barangay Health Worker' },
+                { value: 'Warehouse Staff', label: 'Warehouse Staff' },
+                { value: 'Pharmacy Staff', label: 'Pharmacy Staff' },
+                { value: 'Administrator', label: 'Administrator' },
+              ]}
+            />
 
-            <select
+            <SelectBox
               value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-            >
-              <option value="ALL">All Status</option>
-              <option value="ACTIVE">Active Only</option>
-              <option value="INACTIVE">Deactivated Only</option>
-            </select>
+              onValueChange={setStatusFilter}
+              searchable={false}
+              containerClassName="w-40"
+              triggerClassName="rounded-xl border-border/60 text-xs"
+              options={[
+                { value: 'ALL', label: 'All Status' },
+                { value: 'ACTIVE', label: 'Active Only' },
+                { value: 'INACTIVE', label: 'Deactivated Only' },
+              ]}
+            />
           </div>
         </div>
       </Card>
@@ -633,16 +640,18 @@ export function AccountManagement({ role = 'admin', userId = 1 }: AccountManagem
 
               <div>
                 <label className="text-xs font-bold text-foreground uppercase tracking-wider block mb-1">Role</label>
-                <select
+                <SelectBox
                   value={newRole}
-                  onChange={e => setNewRole(e.target.value)}
-                  className="w-full h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-                >
-                  <option value="Barangay Health Worker">Barangay Health Worker</option>
-                  <option value="Warehouse Staff">Warehouse Staff</option>
-                  <option value="Pharmacy Staff">Pharmacy Staff</option>
-                  <option value="Administrator">Administrator</option>
-                </select>
+                  onValueChange={setNewRole}
+                  searchable={false}
+                  triggerClassName="rounded-xl border-border/60 text-xs"
+                  options={[
+                    { value: 'Barangay Health Worker', label: 'Barangay Health Worker' },
+                    { value: 'Warehouse Staff', label: 'Warehouse Staff' },
+                    { value: 'Pharmacy Staff', label: 'Pharmacy Staff' },
+                    { value: 'Administrator', label: 'Administrator' },
+                  ]}
+                />
               </div>
 
               {newRole === 'Barangay Health Worker' && (
@@ -650,19 +659,20 @@ export function AccountManagement({ role = 'admin', userId = 1 }: AccountManagem
                   <label className="text-xs font-bold text-foreground uppercase tracking-wider block mb-1">
                     Assigned Barangay Health Station (LocationID)
                   </label>
-                  <select
+                  <SelectBox
                     required
-                    value={newLocationId}
-                    onChange={e => setNewLocationId(Number(e.target.value))}
-                    className="w-full h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-                  >
-                    <option value={0}>Select Barangay Health Station...</option>
-                    {stations.map(st => (
-                      <option key={st.LocationID} value={st.LocationID}>
-                        {st.LocationName} ({st.LocationCode})
-                      </option>
-                    ))}
-                  </select>
+                    value={String(newLocationId)}
+                    onValueChange={(v) => setNewLocationId(Number(v))}
+                    placeholder="Select Barangay Health Station..."
+                    triggerClassName="rounded-xl border-border/60 text-xs"
+                    options={[
+                      { value: '0', label: 'Select Barangay Health Station...' },
+                      ...stations.map(st => ({
+                        value: String(st.LocationID),
+                        label: `${st.LocationName} (${st.LocationCode})`,
+                      })),
+                    ]}
+                  />
                   <p className="text-[11px] text-muted-foreground mt-1">
                     * BHW user will only be permitted to view and disburse stock assigned to this station.
                   </p>
@@ -704,19 +714,20 @@ export function AccountManagement({ role = 'admin', userId = 1 }: AccountManagem
 
               <div>
                 <label className="text-xs font-bold text-foreground uppercase tracking-wider block mb-1">New Health Station</label>
-                <select
+                <SelectBox
                   required
-                  value={reassignLocationId}
-                  onChange={e => setReassignLocationId(Number(e.target.value))}
-                  className="w-full h-10 rounded-xl border border-border/60 bg-background px-3 text-xs text-foreground focus:outline-none"
-                >
-                  <option value={0}>Select Target Station...</option>
-                  {stations.map(st => (
-                    <option key={st.LocationID} value={st.LocationID}>
-                      {st.LocationName} ({st.LocationCode})
-                    </option>
-                  ))}
-                </select>
+                  value={String(reassignLocationId)}
+                  onValueChange={(v) => setReassignLocationId(Number(v))}
+                  placeholder="Select Target Station..."
+                  triggerClassName="rounded-xl border-border/60 text-xs"
+                  options={[
+                    { value: '0', label: 'Select Target Station...' },
+                    ...stations.map(st => ({
+                      value: String(st.LocationID),
+                      label: `${st.LocationName} (${st.LocationCode})`,
+                    })),
+                  ]}
+                />
               </div>
 
               <div>

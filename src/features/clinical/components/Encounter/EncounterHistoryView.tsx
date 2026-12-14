@@ -15,6 +15,7 @@ import {
   ArrowUpDown
 } from 'lucide-react';
 import { clinicalApi } from '../../api';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { ClinicalEncounter } from '../../types';
 
 interface EncounterHistoryViewProps {
@@ -101,31 +102,35 @@ export function EncounterHistoryView({
 
           {/* Status Filter */}
           <div className="sm:col-span-3">
-            <select
+            <SelectBox
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-cyan-500 cursor-pointer"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="Finalized">Finalized</option>
-              <option value="In Progress">In Progress (Draft)</option>
-              <option value="Amended">Amended</option>
-            </select>
+              onValueChange={setStatusFilter}
+              searchable={false}
+              triggerClassName="rounded-xl text-sm"
+              options={[
+                { value: 'ALL', label: 'All Statuses' },
+                { value: 'Finalized', label: 'Finalized' },
+                { value: 'In Progress', label: 'In Progress (Draft)' },
+                { value: 'Amended', label: 'Amended' },
+              ]}
+            />
           </div>
 
           {/* Type Filter */}
           <div className="sm:col-span-2">
-            <select
+            <SelectBox
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-cyan-500 cursor-pointer"
-            >
-              <option value="ALL">All Types</option>
-              <option value="Consultation">Consultation</option>
-              <option value="Follow-up">Follow-up</option>
-              <option value="Emergency">Emergency</option>
-              <option value="Routine Checkup">Routine Checkup</option>
-            </select>
+              onValueChange={setTypeFilter}
+              searchable={false}
+              triggerClassName="rounded-xl text-sm"
+              options={[
+                { value: 'ALL', label: 'All Types' },
+                { value: 'Consultation', label: 'Consultation' },
+                { value: 'Follow-up', label: 'Follow-up' },
+                { value: 'Emergency', label: 'Emergency' },
+                { value: 'Routine Checkup', label: 'Routine Checkup' },
+              ]}
+            />
           </div>
 
           {/* Refresh Button */}

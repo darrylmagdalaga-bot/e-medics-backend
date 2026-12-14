@@ -31,11 +31,36 @@ export interface BarangayStockRequest {
   ApprovedByName?: string;
   Priority: 'Routine' | 'Urgent' | 'Emergency';
   Purpose: string;
-  Status: 'Draft' | 'Submitted' | 'Approved' | 'Partially Fulfilled' | 'Completed' | 'Rejected' | 'Cancelled';
+  Status:
+    | 'Draft'
+    | 'Submitted'
+    | 'Under Review'
+    | 'Awaiting Replenishment'
+    | 'AWAITING_REPLENISHMENT'
+    | 'STOCK_UNAVAILABLE'
+    | 'Partially Approved'
+    | 'PARTIALLY_APPROVED'
+    | 'Approved'
+    | 'Partially Fulfilled'
+    | 'PARTIALLY_FULFILLED'
+    | 'Fulfilled'
+    | 'FULFILLED'
+    | 'Completed'
+    | 'Rejected'
+    | 'Cancelled'
+    | (string & {});
   CreatedDate: string;
   ApprovedDate?: string;
+  RejectedDate?: string | null;
+  RejectionReason?: string | null;
+  ShortageNotes?: string | null;
+  AdminRemarks?: string | null;
   ItemCount?: number;
   TotalQuantityRequested?: number;
+  TotalQuantityApproved?: number;
+  TotalQuantityReleased?: number;
+  TotalQuantityUnfulfilled?: number;
+  [key: string]: any;
 }
 
 export interface StockRequestLineDetail {
@@ -49,6 +74,8 @@ export interface StockRequestLineDetail {
   QuantityRequested: number;
   QuantityApproved: number;
   QuantityReleased: number;
+  QuantityUnfulfilled?: number;
+  [key: string]: any;
 }
 
 export interface IncomingDistribution {
@@ -67,6 +94,7 @@ export interface IncomingDistribution {
   TotalQuantityIssued: number;
   HasDiscrepancy: boolean;
   DiscrepancyRemarks?: string;
+  Remarks?: string;
 }
 
 export interface DistributionLineItem {
@@ -82,6 +110,7 @@ export interface DistributionLineItem {
   Dosage: string;
   Form: string;
   LotNumber: string;
+  BatchNumber?: string;
   ExpiryDate: string;
 }
 
@@ -97,6 +126,7 @@ export interface BarangayStockLot {
   UnitName?: string;
   CategoryName?: string;
   LotNumber: string;
+  BatchNumber?: string;
   ExpiryDate: string;
   Quantity: number;
   InitialQuantity: number;

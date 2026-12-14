@@ -15,6 +15,8 @@ class StockRequestService {
         SUBMITTED: 'SUBMITTED',
         UNDER_REVIEW: 'UNDER_REVIEW',
         APPROVED: 'APPROVED',
+        PARTIALLY_APPROVED: 'PARTIALLY_APPROVED',
+        AWAITING_REPLENISHMENT: 'AWAITING_REPLENISHMENT',
         STOCK_UNAVAILABLE: 'STOCK_UNAVAILABLE',
         PARTIALLY_FULFILLED: 'PARTIALLY_FULFILLED',
         READY_FOR_FULFILLMENT: 'READY_FOR_FULFILLMENT',
@@ -28,14 +30,26 @@ class StockRequestService {
     }
 
     static isPendingReviewStatus(status) {
-        return ['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(this.normalizeStatus(status));
+        return ['SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(this.normalizeStatus(status));
+    }
+
+    static isApprovableStatus(status) {
+        return [
+            'SUBMITTED',
+            'PENDING',
+            'UNDER_REVIEW',
+            'AWAITING_REPLENISHMENT',
+            'STOCK_UNAVAILABLE',
+            'PARTIALLY_APPROVED',
+            'PARTIALLY_FULFILLED',
+            'PARTIALLY_RECEIVED',
+        ].includes(this.normalizeStatus(status));
     }
 
     static isApprovedReleasableStatus(status) {
         return [
             'APPROVED',
             'PARTIALLY_APPROVED',
-            'STOCK_UNAVAILABLE',
             'READY_FOR_FULFILLMENT',
             'READY_FOR_ISSUANCE',
             'PARTIALLY_FULFILLED',
@@ -205,7 +219,8 @@ class StockRequestService {
 
     /**
      * FEFO Batch Allocation Planner (Preview/Release Helper).
-     * Computes eligible batches for the OUTSTANDING (approved/requested - released) quantity per line item.
+     * - If this request holds active Warehouse_StockReservations for a line item, includes those reserved batches first.
+     * - For unapproved demand or legacy unreserved approvals, allocates from eligible unreserved Warehouse_Inventory in FEFO order.
      */
     static async getFefoAllocation(poolOrTx, stockRequestId, releaseOverrides = null) {
         const req = new sql.Request(poolOrTx);
@@ -213,6 +228,7 @@ class StockRequestService {
 
         const itemsResult = await req.query(`
             SELECT 
+                sr.Status AS HeaderStatus,
                 sri.StockRequestItemID,
                 sri.StockRequestID,
                 sri.MedicineID,
@@ -223,10 +239,12 @@ class StockRequestService {
                 wm.GenericName,
                 COALESCE(mu.UnitName, wm.Form, 'Unit') AS UnitName
             FROM Warehouse_StockRequestItems sri
+            JOIN Warehouse_StockRequests sr ON sri.StockRequestID = sr.StockRequestID
             JOIN Warehouse_Medicines wm ON sri.MedicineID = wm.MedicineID
             LEFT JOIN Warehouse_MedicineUnits mu ON wm.BaseUnitID = mu.UnitID
             WHERE sri.StockRequestID = @StockRequestID
               AND sri.IsDeleted = 0
+              AND sr.IsDeleted = 0
             ORDER BY sri.StockRequestItemID ASC
         `);
 
@@ -234,74 +252,139 @@ class StockRequestService {
         const allocations = [];
 
         for (const item of requestedItems) {
-            const approvedOrReq = Number(
-                item.QuantityApproved !== null && item.QuantityApproved !== undefined
-                    ? item.QuantityApproved
-                    : item.QuantityRequested
-            );
+            const approvedQty = Number(item.QuantityApproved || 0);
             const alreadyReleased = Number(item.QuantityReleased || 0);
-            const outstanding = Math.max(0, approvedOrReq - alreadyReleased);
+            const requestedQty = Number(item.QuantityRequested || 0);
+            const remainingApproved = Math.max(0, approvedQty - alreadyReleased);
+            const remainingRequested = Math.max(0, requestedQty - alreadyReleased);
+            const isReleasable = this.isApprovedReleasableStatus(item.HeaderStatus) && remainingApproved > 0;
+            const outstanding = isReleasable ? remainingApproved : Math.max(0, requestedQty - approvedQty);
 
             let targetQty = outstanding;
             if (releaseOverrides && releaseOverrides.has(Number(item.StockRequestItemID))) {
-                targetQty = Math.min(outstanding, Math.max(0, Number(releaseOverrides.get(Number(item.StockRequestItemID)))));
+                targetQty = Math.min(remainingRequested, Math.max(0, Number(releaseOverrides.get(Number(item.StockRequestItemID)))));
             } else if (releaseOverrides && releaseOverrides.has(`med:${item.MedicineID}`)) {
-                targetQty = Math.min(outstanding, Math.max(0, Number(releaseOverrides.get(`med:${item.MedicineID}`))));
+                targetQty = Math.min(remainingRequested, Math.max(0, Number(releaseOverrides.get(`med:${item.MedicineID}`))));
             }
 
             if (targetQty <= 0) continue;
 
             let remainingToFulfill = targetQty;
-            const invReq = new sql.Request(poolOrTx);
-            invReq.input('MedicineID', sql.Int, item.MedicineID);
-            invReq.input('LocationID', sql.Int, 1);
+            const takenByInventoryId = new Map();
 
-            const invResult = await invReq.query(`
-                SELECT 
-                    InventoryID,
-                    BatchNumber,
-                    LotNumber,
-                    ExpiryDate,
-                    QuantityAvailable,
-                    ReservedQuantity,
-                    UnitCost,
-                    LocationID,
-                    CreatedDate
-                FROM Warehouse_Inventory
-                WHERE MedicineID = @MedicineID
-                  AND LocationID = @LocationID
-                  AND QuantityAvailable > 0
-                  AND Status = 'Active'
-                  AND IsDeleted = 0
-                  AND (ExpiryDate IS NULL OR ExpiryDate > CAST(GETUTCDATE() AS DATE))
-                ORDER BY 
-                  CASE WHEN ExpiryDate IS NULL THEN 1 ELSE 0 END,
-                  ExpiryDate ASC,
-                  CreatedDate ASC,
-                  InventoryID ASC
-            `);
+            // 1. Include this request's own Active / Partially Consumed reservations first
+            if (isReleasable) {
+                const resvReq = new sql.Request(poolOrTx);
+                resvReq.input('StockRequestItemID', sql.BigInt, item.StockRequestItemID);
+                const resvRes = await resvReq.query(`
+                    SELECT
+                        r.ReservationID,
+                        r.InventoryID,
+                        r.ReservedQuantity,
+                        wi.BatchNumber,
+                        wi.LotNumber,
+                        wi.ExpiryDate,
+                        wi.UnitCost,
+                        wi.CreatedDate
+                    FROM Warehouse_StockReservations r
+                    JOIN Warehouse_Inventory wi ON r.InventoryID = wi.InventoryID
+                    WHERE r.StockRequestItemID = @StockRequestItemID
+                      AND r.Status IN ('Active', 'Partially Consumed')
+                      AND r.IsDeleted = 0
+                      AND wi.IsDeleted = 0
+                      AND wi.Status = 'Active'
+                      AND (wi.ExpiryDate IS NULL OR wi.ExpiryDate > CAST(GETUTCDATE() AS DATE))
+                    ORDER BY
+                      CASE WHEN wi.ExpiryDate IS NULL THEN 1 ELSE 0 END,
+                      wi.ExpiryDate ASC,
+                      wi.CreatedDate ASC,
+                      wi.InventoryID ASC
+                `);
 
-            for (const batch of invResult.recordset) {
-                if (remainingToFulfill <= 0) break;
-                const allocQty = Math.min(remainingToFulfill, Number(batch.QuantityAvailable));
-                allocations.push({
-                    stockRequestItemId: Number(item.StockRequestItemID),
-                    medicineId: Number(item.MedicineID),
-                    productName: item.ProductName,
-                    genericName: item.GenericName,
-                    unitName: item.UnitName || 'Unit',
-                    requestedQuantity: Number(item.QuantityRequested),
-                    outstandingQuantity: outstanding,
-                    inventoryId: Number(batch.InventoryID),
-                    batchNumber: batch.BatchNumber || batch.LotNumber || 'BATCH-DEFAULT',
-                    lotNumber: batch.LotNumber,
-                    expiryDate: batch.ExpiryDate ? new Date(batch.ExpiryDate).toISOString().slice(0, 10) : null,
-                    batchAvailableQuantity: Number(batch.QuantityAvailable),
-                    allocatedQuantity: allocQty,
-                    unitCost: Number(batch.UnitCost || 0),
-                    shortageQuantity: 0,
-                });
-                remainingToFulfill -= allocQty;
+                for (const rb of resvRes.recordset) {
+                    if (remainingToFulfill <= 0) break;
+                    const takeResv = Math.min(remainingToFulfill, Number(rb.ReservedQuantity || 0));
+                    if (takeResv <= 0) continue;
+                    takenByInventoryId.set(Number(rb.InventoryID), takeResv);
+                    allocations.push({
+                        stockRequestItemId: Number(item.StockRequestItemID),
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        genericName: item.GenericName,
+                        unitName: item.UnitName || 'Unit',
+                        requestedQuantity: requestedQty,
+                        outstandingQuantity: outstanding,
+                        inventoryId: Number(rb.InventoryID),
+                        reservationId: Number(rb.ReservationID),
+                        isReservedForThisRequest: true,
+                        batchNumber: rb.BatchNumber || rb.LotNumber || 'BATCH-DEFAULT',
+                        lotNumber: rb.LotNumber,
+                        expiryDate: rb.ExpiryDate ? new Date(rb.ExpiryDate).toISOString().slice(0, 10) : null,
+                        batchAvailableQuantity: Number(rb.ReservedQuantity || 0),
+                        allocatedQuantity: takeResv,
+                        unitCost: Number(rb.UnitCost || 0),
+                        shortageQuantity: 0,
+                    });
+                    remainingToFulfill -= takeResv;
+                }
+            }
+
+            // 2. Preview unreserved eligible batches (for unapproved preview or legacy unreserved approvals)
+            if (remainingToFulfill > 0) {
+                const invReq = new sql.Request(poolOrTx);
+                invReq.input('MedicineID', sql.Int, item.MedicineID);
+                invReq.input('LocationID', sql.Int, 1);
+
+                const invResult = await invReq.query(`
+                    SELECT 
+                        InventoryID,
+                        BatchNumber,
+                        LotNumber,
+                        ExpiryDate,
+                        QuantityAvailable,
+                        ReservedQuantity,
+                        UnitCost,
+                        LocationID,
+                        CreatedDate
+                    FROM Warehouse_Inventory
+                    WHERE MedicineID = @MedicineID
+                      AND LocationID = @LocationID
+                      AND QuantityAvailable > 0
+                      AND Status = 'Active'
+                      AND IsDeleted = 0
+                      AND (ExpiryDate IS NULL OR ExpiryDate > CAST(GETUTCDATE() AS DATE))
+                    ORDER BY 
+                      CASE WHEN ExpiryDate IS NULL THEN 1 ELSE 0 END,
+                      ExpiryDate ASC,
+                      CreatedDate ASC,
+                      InventoryID ASC
+                `);
+
+                for (const batch of invResult.recordset) {
+                    if (remainingToFulfill <= 0) break;
+                    const allocQty = Math.min(remainingToFulfill, Number(batch.QuantityAvailable));
+                    if (allocQty <= 0) continue;
+                    allocations.push({
+                        stockRequestItemId: Number(item.StockRequestItemID),
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        genericName: item.GenericName,
+                        unitName: item.UnitName || 'Unit',
+                        requestedQuantity: requestedQty,
+                        outstandingQuantity: outstanding,
+                        inventoryId: Number(batch.InventoryID),
+                        reservationId: null,
+                        isReservedForThisRequest: false,
+                        batchNumber: batch.BatchNumber || batch.LotNumber || 'BATCH-DEFAULT',
+                        lotNumber: batch.LotNumber,
+                        expiryDate: batch.ExpiryDate ? new Date(batch.ExpiryDate).toISOString().slice(0, 10) : null,
+                        batchAvailableQuantity: Number(batch.QuantityAvailable),
+                        allocatedQuantity: allocQty,
+                        unitCost: Number(batch.UnitCost || 0),
+                        shortageQuantity: 0,
+                    });
+                    remainingToFulfill -= allocQty;
+                }
             }
 
             if (remainingToFulfill > 0) {
@@ -311,9 +394,11 @@ class StockRequestService {
                     productName: item.ProductName,
                     genericName: item.GenericName,
                     unitName: item.UnitName || 'Unit',
-                    requestedQuantity: Number(item.QuantityRequested),
+                    requestedQuantity: requestedQty,
                     outstandingQuantity: outstanding,
                     inventoryId: null,
+                    reservationId: null,
+                    isReservedForThisRequest: false,
                     batchNumber: 'INSUFFICIENT ELIGIBLE STOCK',
                     lotNumber: 'N/A',
                     expiryDate: null,
@@ -406,9 +491,9 @@ class StockRequestService {
             const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
             const countReq = new sql.Request(transaction);
             const countRes = await countReq.query(
-                `SELECT COUNT(*) AS cnt FROM Warehouse_StockRequests WHERE RequestNumber LIKE 'SR-PHM-${datePrefix}%'`
+                `SELECT ISNULL(MAX(TRY_CAST(RIGHT(RequestNumber, 4) AS INT)), 0) AS maxSeq FROM Warehouse_StockRequests WITH (UPDLOCK, HOLDLOCK) WHERE RequestNumber LIKE 'SR-PHM-${datePrefix}-%'`
             );
-            const seq = (countRes.recordset[0].cnt || 0) + 1;
+            const seq = (countRes.recordset[0]?.maxSeq || 0) + 1;
             const requestNumber = `SR-PHM-${datePrefix}-${String(seq).padStart(4, '0')}`;
 
             const srReq = new sql.Request(transaction);
@@ -450,7 +535,7 @@ class StockRequestService {
                 const medCheckReq = new sql.Request(transaction);
                 medCheckReq.input('MedicineID', sql.Int, it.medicineId);
                 const medRes = await medCheckReq.query(`
-                    SELECT MedicineID, ProductName, BaseUnitID, Status
+                    SELECT MedicineID, ProductName, BaseUnitID, Status, ISNULL(IsActive, 1) AS IsActive
                     FROM Warehouse_Medicines
                     WHERE MedicineID = @MedicineID AND IsDeleted = 0
                 `);
@@ -458,7 +543,7 @@ class StockRequestService {
                     throw this.httpError(`Medicine ID ${it.medicineId} does not exist or is inactive.`);
                 }
                 const med = medRes.recordset[0];
-                if (String(med.Status || '').toLowerCase() !== 'active') {
+                if (!Boolean(med.IsActive) || String(med.Status || '').toLowerCase().trim() !== 'active') {
                     throw this.httpError(`Medicine '${med.ProductName}' is inactive and cannot be requested.`);
                 }
 
@@ -482,7 +567,7 @@ class StockRequestService {
                         StockRequestID, MedicineID, QuantityRequested, QuantityApproved,
                         QuantityReleased, QuantityUnfulfilled, CreatedBy, CreatedDate, IsDeleted
                     ) VALUES (
-                        @StockRequestID, @MedicineID, @QuantityRequested, NULL,
+                        @StockRequestID, @MedicineID, @QuantityRequested, 0,
                         0, 0, @CreatedBy, SYSUTCDATETIME(), 0
                     )
                 `);
@@ -577,44 +662,91 @@ class StockRequestService {
             ORDER BY sri.StockRequestItemID ASC
         `);
 
+        const resvReq = pool.request();
+        resvReq.input('StockRequestID', sql.BigInt, stockRequestId);
+        const resvRes = await resvReq.query(`
+            SELECT r.*, wm.ProductName, wi.BatchNumber, wi.LotNumber, wi.ExpiryDate
+            FROM Warehouse_StockReservations r
+            JOIN Warehouse_Medicines wm ON r.MedicineID = wm.MedicineID
+            JOIN Warehouse_Inventory wi ON r.InventoryID = wi.InventoryID
+            WHERE r.StockRequestID = @StockRequestID
+              AND r.IsDeleted = 0
+              AND r.Status IN ('Active', 'Partially Consumed')
+        `);
+        const activeReservations = resvRes.recordset || [];
+
         const fefoAll = await this.getFefoAllocation(pool, stockRequestId);
 
         let totalRequested = 0;
         let totalApproved = 0;
         let totalReleased = 0;
         let totalRemaining = 0;
+        let totalRemainingToApprove = 0;
+        let totalRemainingToRelease = 0;
+        let totalApprovableNow = 0;
         let totalPhysicalStock = 0;
         let totalReservedStock = 0;
+        let totalReservedForThisRequest = 0;
         let totalUnavailableStock = 0;
         let totalAvailable = 0;
         let totalReleasable = 0;
         let totalShortage = 0;
 
+        const isTerminal = this.isTerminalStatus(header.Status);
+        const isApprovableState = this.isApprovableStatus(header.Status);
+        const isReleasableState = this.isApprovedReleasableStatus(header.Status);
+
         const items = [];
         for (const it of itemsRes.recordset) {
             const stock = await this.calculateAvailableStock(pool, it.MedicineID, 1);
             const reqQty = Number(it.QuantityRequested || 0);
-            const appQty = it.QuantityApproved !== null && it.QuantityApproved !== undefined ? Number(it.QuantityApproved) : null;
+            const appQty = Number(it.QuantityApproved || 0);
             const relQty = Number(it.QuantityReleased || 0);
-            const effectiveTarget = appQty !== null ? appQty : reqQty;
-            const remainingQty = ['REJECTED', 'CANCELLED'].includes(normStatus) ? 0 : Math.max(0, effectiveTarget - relQty);
             const availQty = stock.availableUnreservedQuantity;
-            const releasableQty = Math.min(remainingQty, availQty);
-            const shortageQty = Math.max(0, remainingQty - availQty);
+
+            const reservedForItem = activeReservations
+                .filter(r => Number(r.StockRequestItemID) === Number(it.StockRequestItemID))
+                .reduce((sum, r) => sum + Number(r.ReservedQuantity || 0), 0);
+
+            const remainingToApprove = isTerminal ? 0 : Math.max(0, reqQty - appQty);
+            const remainingToRelease = isTerminal ? 0 : Math.max(0, appQty - relQty);
+            const maxApprovableQty = Math.min(remainingToApprove, availQty);
+
+            const effectiveTarget = isReleasableState ? appQty : reqQty;
+            const remainingQty = isTerminal ? 0 : Math.max(0, effectiveTarget - relQty);
+            const releasableQty = isReleasableState
+                ? Math.min(remainingToRelease, availQty + reservedForItem)
+                : maxApprovableQty;
+
+            const demandForShortage = isReleasableState && remainingToApprove === 0
+                ? remainingToRelease
+                : Math.max(0, reqQty - Math.max(appQty, relQty));
+            const eligibleSupplyForShortage = isReleasableState && remainingToApprove === 0
+                ? (availQty + reservedForItem)
+                : availQty;
+            const shortageQty = isTerminal ? 0 : Math.max(0, demandForShortage - eligibleSupplyForShortage);
 
             let stockCondition = 'SUFFICIENT';
-            if (remainingQty === 0) stockCondition = 'FULFILLED';
-            else if (availQty <= 0) stockCondition = 'OUT_OF_STOCK';
-            else if (availQty < remainingQty) stockCondition = 'PARTIAL';
+            if ((isReleasableState && remainingToRelease === 0 && remainingToApprove === 0) || (reqQty > 0 && relQty >= reqQty)) {
+                stockCondition = 'FULFILLED';
+            } else if (availQty <= 0 && reservedForItem <= 0) {
+                stockCondition = 'OUT_OF_STOCK';
+            } else if (availQty < remainingToApprove || (isReleasableState && (availQty + reservedForItem) < remainingToRelease)) {
+                stockCondition = 'PARTIAL';
+            }
 
             const itemFefo = fefoAll.filter(f => Number(f.stockRequestItemId) === Number(it.StockRequestItemID) && f.inventoryId);
 
             totalRequested += reqQty;
-            totalApproved += appQty !== null ? appQty : 0;
+            totalApproved += appQty;
             totalReleased += relQty;
             totalRemaining += remainingQty;
+            totalRemainingToApprove += remainingToApprove;
+            totalRemainingToRelease += remainingToRelease;
+            totalApprovableNow += maxApprovableQty;
             totalPhysicalStock += stock.physicalStock;
             totalReservedStock += stock.reservedQuantity;
+            totalReservedForThisRequest += reservedForItem;
             totalUnavailableStock += stock.unavailableQuantity;
             totalAvailable += availQty;
             totalReleasable += releasableQty;
@@ -633,8 +765,13 @@ class StockRequestService {
                 RequestedQuantity: reqQty,
                 QuantityApproved: appQty,
                 QuantityReleased: relQty,
-                QuantityUnfulfilled: Number(it.QuantityUnfulfilled || 0),
+                QuantityUnfulfilled: Math.max(0, reqQty - Math.max(appQty, relQty)),
                 RemainingQuantity: remainingQty,
+                RemainingToApprove: remainingToApprove,
+                RemainingToRelease: remainingToRelease,
+                MaxApprovableQuantity: maxApprovableQty,
+                ApprovableQuantity: maxApprovableQty,
+                ReservedForThisRequest: reservedForItem,
                 PhysicalStock: stock.physicalStock,
                 TotalStock: stock.physicalStock,
                 ReservedStock: stock.reservedQuantity,
@@ -654,29 +791,25 @@ class StockRequestService {
         }
 
         const isPendingReview = this.isPendingReviewStatus(header.Status);
-        const isReleasableState = this.isApprovedReleasableStatus(header.Status);
-        const allOutOfStock = items.filter(i => i.RemainingQuantity > 0).length > 0 && totalReleasable === 0;
-        const hasAnyEligibleStock = totalReleasable > 0;
-        const allSufficient = items.filter(i => i.RemainingQuantity > 0).every(i => i.AvailableStock >= i.RemainingQuantity);
+        const isAwaitingReplenishment = ['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(normStatus);
+        const allOutOfStock = items.filter(i => i.RemainingToApprove > 0).length > 0 && totalApprovableNow === 0 && totalRemainingToRelease === 0;
+        const hasAnyEligibleStock = isReleasableState ? (totalReleasable > 0 || totalApprovableNow > 0) : totalApprovableNow > 0;
+        const canApprove = isApprovableState && totalRemainingToApprove > 0 && totalApprovableNow > 0;
+        const canPartialApprove = canApprove && (totalApprovableNow < totalRemainingToApprove || items.some(i => i.RemainingToApprove > i.AvailableUnreservedQuantity));
+        const canMarkAwaitingReplenishment = !isTerminal && totalRemainingToApprove > 0 && totalApprovableNow === 0 && totalApproved === 0;
+        const replenishmentReady = isAwaitingReplenishment && totalApprovableNow > 0;
+        const allSufficient = items.filter(i => i.RemainingToApprove > 0).every(i => i.AvailableUnreservedQuantity >= i.RemainingToApprove);
 
         let fulfillmentReadiness = normStatus;
-        if (isReleasableState) {
-            if (totalRemaining <= 0) fulfillmentReadiness = this.STATUS.FULFILLED;
-            else if (allOutOfStock) fulfillmentReadiness = this.STATUS.STOCK_UNAVAILABLE;
-            else if (allSufficient && totalReleased === 0) fulfillmentReadiness = this.STATUS.READY_FOR_FULFILLMENT;
-            else if (totalReleased > 0) fulfillmentReadiness = this.STATUS.PARTIALLY_FULFILLED;
+        if (isAwaitingReplenishment) {
+            fulfillmentReadiness = totalApprovableNow > 0 ? 'REPLENISHMENT_READY' : this.STATUS.AWAITING_REPLENISHMENT;
+        } else if (isReleasableState) {
+            if (totalRemainingToRelease <= 0 && totalRemainingToApprove <= 0) fulfillmentReadiness = this.STATUS.FULFILLED;
+            else if (totalReleasable === 0 && totalRemainingToRelease > 0) fulfillmentReadiness = this.STATUS.AWAITING_REPLENISHMENT;
+            else if (allSufficient && totalReleased === 0 && totalRemainingToApprove === 0) fulfillmentReadiness = this.STATUS.READY_FOR_FULFILLMENT;
+            else if (totalReleased > 0 || totalRemainingToApprove > 0) fulfillmentReadiness = this.STATUS.PARTIALLY_FULFILLED;
             else fulfillmentReadiness = 'PARTIAL_STOCK';
         }
-
-        const resvReq = pool.request();
-        resvReq.input('StockRequestID', sql.BigInt, stockRequestId);
-        const resvRes = await resvReq.query(`
-            SELECT r.*, wm.ProductName, wi.BatchNumber, wi.LotNumber, wi.ExpiryDate
-            FROM Warehouse_StockReservations r
-            JOIN Warehouse_Medicines wm ON r.MedicineID = wm.MedicineID
-            JOIN Warehouse_Inventory wi ON r.InventoryID = wi.InventoryID
-            WHERE r.StockRequestID = @StockRequestID AND r.IsDeleted = 0 AND r.Status = 'Active'
-        `);
 
         const distReq = pool.request();
         distReq.input('StockRequestID', sql.BigInt, stockRequestId);
@@ -720,23 +853,30 @@ class StockRequestService {
                 totalApproved,
                 totalReleased,
                 totalRemaining,
+                totalRemainingToApprove,
+                totalApprovableNow,
                 totalPhysicalStock,
                 totalReservedStock,
+                totalReservedForThisRequest,
                 totalUnavailableStock,
                 totalAvailable,
                 totalReleasable,
                 totalShortage,
-                canApprove: isPendingReview,
-                canReject: isPendingReview,
-                canCancel: isPendingReview || (isReleasableState && totalReleased === 0),
-                canRelease: isReleasableState && totalRemaining > 0 && hasAnyEligibleStock,
-                canRecordShortage: isReleasableState && totalRemaining > 0 && totalShortage > 0,
+                canApprove,
+                canPartialApprove,
+                canMarkAwaitingReplenishment,
+                canReject: !isTerminal && totalReleased === 0 && (isPendingReview || isAwaitingReplenishment),
+                canCancel: !isTerminal && totalReleased === 0,
+                canRelease: isReleasableState && totalRemaining > 0 && totalReleasable > 0,
+                canRecordShortage: (!isTerminal && totalShortage > 0),
+                isAwaitingReplenishment,
+                replenishmentReady,
                 hasAnyEligibleStock,
                 allOutOfStock,
                 allSufficient,
             },
             items,
-            activeReservations: resvRes.recordset,
+            activeReservations,
             distributions: distRes.recordset,
             auditLogs: auditRes.recordset,
         };
@@ -764,7 +904,7 @@ class StockRequestService {
             }
 
             const sr = lockRes.recordset[0];
-            if (!['SUBMITTED', 'PENDING'].includes(this.normalizeStatus(sr.Status))) {
+            if (!['SUBMITTED', 'PENDING', 'AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(this.normalizeStatus(sr.Status))) {
                 throw this.httpError(`Request ${sr.RequestNumber} cannot be marked under review from status '${sr.Status}'.`);
             }
 
@@ -801,26 +941,31 @@ class StockRequestService {
     }
 
     /**
-     * Warehouse Admin Decision: ADMINISTRATIVE REQUEST APPROVAL ONLY.
+     * Warehouse Admin Decision: STRICT STOCK-BACKED APPROVAL & ATOMIC FEFO RESERVATION.
      *
-     * Strictly separated from Stock Release:
-     *  - Succeeds even when Warehouse inventory is ZERO.
-     *  - Preserves original QuantityRequested.
-     *  - Records ApprovedByUserID, ApprovedDate, and AdminRemarks.
-     *  - NEVER deducts Warehouse inventory, NEVER creates distributions, NEVER increases Pharmacy stock.
+     * Rules:
+     *  - Cannot approve when Warehouse usable unreserved stock is 0 (must use Awaiting Replenishment).
+     *  - Never allows approving more than (remainingUnapproved) or (live unreserved FEFO stock).
+     *  - Supports full approval (APPROVED), partial approval across single/multi-item requests (PARTIALLY_APPROVED),
+     *    and additional approval rounds after replenishment deliveries arrive.
+     *  - Atomically locks eligible FEFO batches, decrements QuantityAvailable, increments ReservedQuantity,
+     *    and inserts Active rows in Warehouse_StockReservations without deducting physical shelf stock yet.
      */
     static async approveStockRequest(pool, stockRequestId, adminUserId, payload = {}) {
         const actor = await this.resolveActor(pool, adminUserId, { requireWarehouseAdmin: true });
         const { adminRemarks = '', itemApprovals = [] } = payload;
 
         const approvalOverrideMap = new Map();
-        if (Array.isArray(itemApprovals)) {
+        const hasExplicitOverrides = Array.isArray(itemApprovals) && itemApprovals.length > 0;
+        if (hasExplicitOverrides) {
             for (const row of itemApprovals) {
                 const itemId = Number(row.stockRequestItemId || row.StockRequestItemID);
-                const qty = Number(row.approvedQuantity ?? row.QuantityApproved);
-                if (itemId && !isNaN(qty)) {
-                    approvalOverrideMap.set(itemId, qty);
-                }
+                const medId = Number(row.medicineId || row.MedicineID);
+                const rawQty = row.approveQuantity ?? row.additionalQuantity ?? row.approvedQuantity ?? row.QuantityApproved;
+                const qty = Number(rawQty);
+                if (rawQty === undefined || rawQty === null || isNaN(qty)) continue;
+                if (itemId) approvalOverrideMap.set(itemId, qty);
+                else if (medId) approvalOverrideMap.set(`med:${medId}`, qty);
             }
         }
 
@@ -841,7 +986,7 @@ class StockRequestService {
             }
 
             const sr = lockRes.recordset[0];
-            if (!this.isPendingReviewStatus(sr.Status)) {
+            if (!this.isApprovableStatus(sr.Status)) {
                 throw this.httpError(
                     `Request ${sr.RequestNumber} cannot be approved because its current status is '${sr.Status}'.`
                 );
@@ -851,38 +996,176 @@ class StockRequestService {
             itemsReq.input('StockRequestID', sql.BigInt, stockRequestId);
             const itemsRes = await itemsReq.query(`
                 SELECT sri.*, wm.ProductName
-                FROM Warehouse_StockRequestItems sri
+                FROM Warehouse_StockRequestItems sri WITH (UPDLOCK, HOLDLOCK)
                 JOIN Warehouse_Medicines wm ON sri.MedicineID = wm.MedicineID
                 WHERE sri.StockRequestID = @StockRequestID AND sri.IsDeleted = 0
+                ORDER BY sri.StockRequestItemID ASC
             `);
 
             if (itemsRes.recordset.length === 0) {
                 throw this.httpError('Cannot approve a stock request with zero line items.');
             }
 
-            let totalApprovedUnits = 0;
+            let totalApprovedDelta = 0;
+            let totalCumulativeApproved = 0;
+            let totalRequestedUnits = 0;
+            let totalUnfulfilledAfter = 0;
+            let totalLiveAvailableAcrossRemaining = 0;
             const itemSnapshots = [];
+            const reservationRecords = [];
 
             for (const item of itemsRes.recordset) {
                 const itemId = Number(item.StockRequestItemID);
-                const reqQty = Number(item.QuantityRequested);
-                let approvedQty = reqQty;
+                const reqQty = Number(item.QuantityRequested || 0);
+                const prevApproved = Number(item.QuantityApproved || 0);
+                const remainingToApprove = Math.max(0, reqQty - prevApproved);
+                totalRequestedUnits += reqQty;
 
-                if (approvalOverrideMap.has(itemId)) {
-                    approvedQty = Number(approvalOverrideMap.get(itemId));
-                    if (!Number.isInteger(approvedQty) || approvedQty <= 0 || approvedQty > reqQty) {
-                        throw this.httpError(
-                            `Invalid approved quantity (${approvedQty}) for ${item.ProductName}. Must be between 1 and ${reqQty}.`
-                        );
-                    }
+                if (remainingToApprove === 0) {
+                    totalCumulativeApproved += prevApproved;
+                    itemSnapshots.push({
+                        stockRequestItemId: itemId,
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        quantityRequested: reqQty,
+                        previousApproved: prevApproved,
+                        deltaApproved: 0,
+                        quantityApproved: prevApproved,
+                        quantityUnfulfilled: 0,
+                        warehouseAvailableAtApproval: 0,
+                        shortageAtApproval: 0,
+                    });
+                    continue;
                 }
 
-                const liveStock = await this.calculateAvailableStock(transaction, item.MedicineID, 1);
+                // Lock eligible non-expired unreserved batches for this medicine in strict FEFO order
+                const batchReq = new sql.Request(transaction);
+                batchReq.input('MedicineID', sql.Int, item.MedicineID);
+                batchReq.input('LocationID', sql.Int, 1);
+                const batchRes = await batchReq.query(`
+                    SELECT InventoryID, BatchNumber, LotNumber, ExpiryDate, QuantityAvailable, ReservedQuantity, UnitCost
+                    FROM Warehouse_Inventory WITH (UPDLOCK, HOLDLOCK)
+                    WHERE MedicineID = @MedicineID
+                      AND LocationID = @LocationID
+                      AND QuantityAvailable > 0
+                      AND Status = 'Active'
+                      AND IsDeleted = 0
+                      AND (ExpiryDate IS NULL OR ExpiryDate > CAST(GETUTCDATE() AS DATE))
+                    ORDER BY
+                      CASE WHEN ExpiryDate IS NULL THEN 1 ELSE 0 END,
+                      ExpiryDate ASC,
+                      CreatedDate ASC,
+                      InventoryID ASC
+                `);
+
+                const liveAvailable = batchRes.recordset.reduce((sum, b) => sum + Number(b.QuantityAvailable || 0), 0);
+                totalLiveAvailableAcrossRemaining += liveAvailable;
+
+                let deltaApprove;
+                if (approvalOverrideMap.has(itemId) || approvalOverrideMap.has(`med:${item.MedicineID}`)) {
+                    deltaApprove = Number(
+                        approvalOverrideMap.has(itemId)
+                            ? approvalOverrideMap.get(itemId)
+                            : approvalOverrideMap.get(`med:${item.MedicineID}`)
+                    );
+                } else if (hasExplicitOverrides) {
+                    deltaApprove = 0;
+                } else {
+                    // Auto-allocate up to available stock when no explicit per-item map is supplied
+                    deltaApprove = Math.min(remainingToApprove, liveAvailable);
+                }
+
+                if (!Number.isInteger(deltaApprove) || deltaApprove < 0) {
+                    throw this.httpError(
+                        `Invalid approval quantity (${deltaApprove}) for ${item.ProductName}. Must be a non-negative integer.`
+                    );
+                }
+                if (deltaApprove > remainingToApprove) {
+                    throw this.httpError(
+                        `Cannot approve ${deltaApprove} unit(s) of ${item.ProductName}: only ${remainingToApprove} remaining requested unit(s) await approval.`
+                    );
+                }
+                if (deltaApprove > liveAvailable) {
+                    throw this.httpError(
+                        `Insufficient eligible unreserved Warehouse stock for ${item.ProductName}. Requested approval: ${deltaApprove}, available unreserved stock: ${liveAvailable}.`
+                    );
+                }
+
+                // Atomically reserve FEFO batches for deltaApprove
+                let leftToReserve = deltaApprove;
+                for (const batch of batchRes.recordset) {
+                    if (leftToReserve <= 0) break;
+                    const take = Math.min(leftToReserve, Number(batch.QuantityAvailable || 0));
+                    if (take <= 0) continue;
+
+                    const updBatchReq = new sql.Request(transaction);
+                    updBatchReq.input('InventoryID', sql.BigInt, batch.InventoryID);
+                    updBatchReq.input('Qty', sql.Int, take);
+                    updBatchReq.input('ModifiedBy', sql.Int, actor.userId);
+                    const updBatchRes = await updBatchReq.query(`
+                        UPDATE Warehouse_Inventory
+                        SET QuantityAvailable = QuantityAvailable - @Qty,
+                            ReservedQuantity = ISNULL(ReservedQuantity, 0) + @Qty,
+                            ModifiedBy = @ModifiedBy,
+                            ModifiedDate = SYSUTCDATETIME()
+                        WHERE InventoryID = @InventoryID
+                          AND QuantityAvailable >= @Qty
+                          AND Status = 'Active'
+                          AND IsDeleted = 0
+                    `);
+
+                    if (updBatchRes.rowsAffected[0] === 0) {
+                        throw this.httpError(
+                            `Concurrent inventory modification on batch ${batch.LotNumber || batch.BatchNumber}. Please refresh and retry.`
+                        );
+                    }
+
+                    const insResvReq = new sql.Request(transaction);
+                    insResvReq.input('StockRequestID', sql.BigInt, stockRequestId);
+                    insResvReq.input('StockRequestItemID', sql.BigInt, itemId);
+                    insResvReq.input('MedicineID', sql.Int, item.MedicineID);
+                    insResvReq.input('InventoryID', sql.BigInt, batch.InventoryID);
+                    insResvReq.input('ReservedQuantity', sql.Int, take);
+                    insResvReq.input('ReservedByUserID', sql.Int, actor.userId);
+                    insResvReq.input('Remarks', sql.NVarChar(255), `Reserved upon approval for ${sr.RequestNumber}`);
+                    insResvReq.input('CreatedBy', sql.Int, actor.userId);
+
+                    const resvInsertRes = await insResvReq.query(`
+                        INSERT INTO Warehouse_StockReservations (
+                            StockRequestID, StockRequestItemID, MedicineID, InventoryID,
+                            ReservedQuantity, Status, ReservedByUserID, ReservedDate,
+                            Remarks, CreatedBy, CreatedDate, IsDeleted
+                        )
+                        OUTPUT INSERTED.ReservationID
+                        VALUES (
+                            @StockRequestID, @StockRequestItemID, @MedicineID, @InventoryID,
+                            @ReservedQuantity, 'Active', @ReservedByUserID, SYSUTCDATETIME(),
+                            @Remarks, @CreatedBy, SYSUTCDATETIME(), 0
+                        )
+                    `);
+
+                    reservationRecords.push({
+                        reservationId: Number(resvInsertRes.recordset[0].ReservationID),
+                        stockRequestItemId: itemId,
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        inventoryId: Number(batch.InventoryID),
+                        lotNumber: batch.LotNumber,
+                        batchNumber: batch.BatchNumber,
+                        expiryDate: batch.ExpiryDate ? new Date(batch.ExpiryDate).toISOString().slice(0, 10) : null,
+                        reservedQuantity: take,
+                    });
+
+                    leftToReserve -= take;
+                }
+
+                const newApprovedQty = prevApproved + deltaApprove;
+                const newUnfulfilledQty = Math.max(0, reqQty - newApprovedQty);
 
                 const updItemReq = new sql.Request(transaction);
                 updItemReq.input('StockRequestItemID', sql.BigInt, itemId);
-                updItemReq.input('QuantityApproved', sql.Int, approvedQty);
-                updItemReq.input('QuantityUnfulfilled', sql.Int, approvedQty);
+                updItemReq.input('QuantityApproved', sql.Int, newApprovedQty);
+                updItemReq.input('QuantityUnfulfilled', sql.Int, newUnfulfilledQty);
                 updItemReq.input('ModifiedBy', sql.Int, actor.userId);
 
                 await updItemReq.query(`
@@ -894,20 +1177,41 @@ class StockRequestService {
                     WHERE StockRequestItemID = @StockRequestItemID
                 `);
 
-                totalApprovedUnits += approvedQty;
+                totalApprovedDelta += deltaApprove;
+                totalCumulativeApproved += newApprovedQty;
+                totalUnfulfilledAfter += newUnfulfilledQty;
+
                 itemSnapshots.push({
+                    stockRequestItemId: itemId,
                     medicineId: Number(item.MedicineID),
                     productName: item.ProductName,
                     quantityRequested: reqQty,
-                    quantityApproved: approvedQty,
-                    warehouseAvailableAtApproval: liveStock.availableUnreservedQuantity,
-                    shortageAtApproval: Math.max(0, approvedQty - liveStock.availableUnreservedQuantity),
+                    previousApproved: prevApproved,
+                    deltaApproved: deltaApprove,
+                    quantityApproved: newApprovedQty,
+                    quantityUnfulfilled: newUnfulfilledQty,
+                    warehouseAvailableAtApproval: liveAvailable,
+                    shortageAtApproval: Math.max(0, reqQty - (prevApproved + liveAvailable)),
                 });
             }
 
+            if (totalLiveAvailableAcrossRemaining === 0 && totalApprovedDelta === 0) {
+                throw this.httpError(
+                    `Cannot approve ${sr.RequestNumber}: Warehouse currently has 0 eligible unreserved stock across all unapproved items. Move this request to Awaiting Replenishment instead.`
+                );
+            }
+
+            if (totalApprovedDelta <= 0) {
+                throw this.httpError(
+                    'At least one item must have an approved quantity greater than 0 backed by live Warehouse stock.'
+                );
+            }
+
+            const nextStatus = totalUnfulfilledAfter === 0 ? this.STATUS.APPROVED : this.STATUS.PARTIALLY_APPROVED;
+
             const updSrReq = new sql.Request(transaction);
             updSrReq.input('StockRequestID', sql.BigInt, stockRequestId);
-            updSrReq.input('Status', sql.NVarChar(50), this.STATUS.APPROVED);
+            updSrReq.input('Status', sql.NVarChar(50), nextStatus);
             updSrReq.input('ApprovedByUserID', sql.Int, actor.userId);
             updSrReq.input('AdminRemarks', sql.NVarChar(sql.MAX), adminRemarks ? String(adminRemarks).trim() : null);
             updSrReq.input('ModifiedBy', sql.Int, actor.userId);
@@ -915,9 +1219,9 @@ class StockRequestService {
             await updSrReq.query(`
                 UPDATE Warehouse_StockRequests
                 SET Status = @Status,
-                    ApprovedByUserID = @ApprovedByUserID,
-                    ApprovedDate = SYSUTCDATETIME(),
-                    AdminRemarks = @AdminRemarks,
+                    ApprovedByUserID = COALESCE(ApprovedByUserID, @ApprovedByUserID),
+                    ApprovedDate = COALESCE(ApprovedDate, SYSUTCDATETIME()),
+                    AdminRemarks = COALESCE(@AdminRemarks, AdminRemarks),
                     ModifiedBy = @ModifiedBy,
                     ModifiedDate = SYSUTCDATETIME()
                 WHERE StockRequestID = @StockRequestID
@@ -925,15 +1229,22 @@ class StockRequestService {
 
             await this.logAudit(transaction, {
                 stockRequestId,
-                action: 'APPROVED',
+                action: nextStatus === this.STATUS.PARTIALLY_APPROVED ? 'PARTIALLY_APPROVED' : 'APPROVED',
                 previousStatus: sr.Status,
-                newStatus: this.STATUS.APPROVED,
+                newStatus: nextStatus,
                 actorUserId: actor.userId,
                 actorRole: actor.role,
                 notes: adminRemarks
-                    ? `Request approved (${totalApprovedUnits} units): ${String(adminRemarks).trim()}`
-                    : `Request approved (${totalApprovedUnits} units). No inventory deducted pending controlled release.`,
-                metadata: { totalApprovedUnits, items: itemSnapshots },
+                    ? `${nextStatus === this.STATUS.PARTIALLY_APPROVED ? 'Partially approved' : 'Approved'} (+${totalApprovedDelta} units reserved, total approved ${totalCumulativeApproved}/${totalRequestedUnits}): ${String(adminRemarks).trim()}`
+                    : `${nextStatus === this.STATUS.PARTIALLY_APPROVED ? 'Partially approved' : 'Approved'} (+${totalApprovedDelta} units reserved via FEFO; total approved ${totalCumulativeApproved}/${totalRequestedUnits}, unfulfilled: ${totalUnfulfilledAfter}).`,
+                metadata: {
+                    totalApprovedDelta,
+                    totalCumulativeApproved,
+                    totalRequestedUnits,
+                    totalUnfulfilledAfter,
+                    items: itemSnapshots,
+                    reservations: reservationRecords,
+                },
             });
 
             await transaction.commit();
@@ -941,8 +1252,11 @@ class StockRequestService {
                 success: true,
                 stockRequestId: Number(stockRequestId),
                 requestNumber: sr.RequestNumber,
-                status: this.STATUS.APPROVED,
-                totalApprovedUnits,
+                status: nextStatus,
+                totalApprovedDelta,
+                totalApprovedUnits: totalCumulativeApproved,
+                totalUnfulfilledUnits: totalUnfulfilledAfter,
+                reservations: reservationRecords,
                 itemsSnapshot: itemSnapshots,
             };
         } catch (err) {
@@ -1040,13 +1354,14 @@ class StockRequestService {
      * Record or update a stock shortage note and optionally transition status to STOCK_UNAVAILABLE
      * for an approved request awaiting Warehouse replenishment.
      */
-    static async recordShortage(pool, stockRequestId, adminUserId, payload = {}) {
+    /**
+     * Place an unfulfillable / out-of-stock request into the AWAITING_REPLENISHMENT queue
+     * without deducting inventory or creating reservations.
+     */
+    static async markAwaitingReplenishment(pool, stockRequestId, adminUserId, payload = {}) {
         const actor = await this.resolveActor(pool, adminUserId, { requireWarehouseAdmin: true });
-        const { shortageNotes = '', markUnavailable = true } = payload;
-
-        if (!shortageNotes || !String(shortageNotes).trim()) {
-            throw this.httpError('Shortage note text is required when logging stock unavailability.');
-        }
+        const rawNotes = payload.shortageNotes ?? payload.notes ?? payload.reason ?? '';
+        const notesText = String(rawNotes || '').trim() || 'Warehouse currently has 0 usable stock; queued for replenishment.';
 
         const transaction = new sql.Transaction(pool);
         await transaction.begin();
@@ -1065,44 +1380,59 @@ class StockRequestService {
             }
 
             const sr = lockRes.recordset[0];
-            if (!this.isApprovedReleasableStatus(sr.Status)) {
-                throw this.httpError(`Shortage tracking applies only to approved pending-fulfillment requests. Current status: '${sr.Status}'.`);
+            if (this.isTerminalStatus(sr.Status)) {
+                throw this.httpError(`Cannot place request ${sr.RequestNumber} in Awaiting Replenishment from terminal status '${sr.Status}'.`);
             }
 
             const itemsReq = new sql.Request(transaction);
             itemsReq.input('StockRequestID', sql.BigInt, stockRequestId);
             const itemsRes = await itemsReq.query(`
                 SELECT StockRequestItemID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased
-                FROM Warehouse_StockRequestItems
+                FROM Warehouse_StockRequestItems WITH (UPDLOCK, HOLDLOCK)
                 WHERE StockRequestID = @StockRequestID AND IsDeleted = 0
             `);
 
-            let totalRemaining = 0;
-            let totalReleasable = 0;
+            let totalRemainingUnapproved = 0;
+            let totalApprovable = 0;
+            let totalShortage = 0;
+
             for (const item of itemsRes.recordset) {
-                const target = Number(item.QuantityApproved ?? item.QuantityRequested);
-                const rem = Math.max(0, target - Number(item.QuantityReleased || 0));
-                if (rem <= 0) continue;
+                const reqQty = Number(item.QuantityRequested || 0);
+                const appQty = Number(item.QuantityApproved || 0);
+                const remUnapproved = Math.max(0, reqQty - appQty);
+                if (remUnapproved <= 0) continue;
+
                 const stock = await this.calculateAvailableStock(transaction, item.MedicineID, 1);
-                totalRemaining += rem;
-                totalReleasable += Math.min(rem, stock.availableUnreservedQuantity);
+                totalRemainingUnapproved += remUnapproved;
+                totalApprovable += Math.min(remUnapproved, stock.availableUnreservedQuantity);
+                totalShortage += Math.max(0, remUnapproved - stock.availableUnreservedQuantity);
+
+                await new sql.Request(transaction)
+                    .input('ItemID', sql.BigInt, item.StockRequestItemID)
+                    .input('Unfulfilled', sql.Int, remUnapproved)
+                    .input('ModifiedBy', sql.Int, actor.userId)
+                    .query(`
+                        UPDATE Warehouse_StockRequestItems
+                        SET QuantityUnfulfilled = @Unfulfilled,
+                            ModifiedBy = @ModifiedBy,
+                            ModifiedDate = SYSUTCDATETIME()
+                        WHERE StockRequestItemID = @ItemID
+                    `);
             }
 
-            if (totalRemaining === 0) {
-                throw this.httpError('Request has no remaining unfulfilled quantities.');
+            if (totalRemainingUnapproved === 0) {
+                throw this.httpError('Request has no remaining unapproved or unfulfilled quantities.');
+            }
+            if (totalShortage === 0 && totalApprovable >= totalRemainingUnapproved) {
+                throw this.httpError(`Request ${sr.RequestNumber} has full eligible stock available (${totalApprovable} units). Approve it instead of marking Awaiting Replenishment.`);
             }
 
-            let nextStatus = sr.Status;
-            if (markUnavailable && totalReleasable === 0) {
-                nextStatus = this.STATUS.STOCK_UNAVAILABLE;
-            } else if (!markUnavailable && totalReleasable > 0 && this.normalizeStatus(sr.Status) === 'STOCK_UNAVAILABLE') {
-                nextStatus = this.STATUS.READY_FOR_FULFILLMENT;
-            }
+            const nextStatus = this.STATUS.AWAITING_REPLENISHMENT;
 
             const updReq = new sql.Request(transaction);
             updReq.input('StockRequestID', sql.BigInt, stockRequestId);
             updReq.input('Status', sql.NVarChar(50), nextStatus);
-            updReq.input('ShortageNotes', sql.NVarChar(sql.MAX), String(shortageNotes).trim());
+            updReq.input('ShortageNotes', sql.NVarChar(sql.MAX), notesText);
             updReq.input('UserID', sql.Int, actor.userId);
 
             await updReq.query(`
@@ -1118,13 +1448,13 @@ class StockRequestService {
 
             await this.logAudit(transaction, {
                 stockRequestId,
-                action: 'SHORTAGE_RECORDED',
+                action: 'AWAITING_REPLENISHMENT',
                 previousStatus: sr.Status,
                 newStatus: nextStatus,
                 actorUserId: actor.userId,
                 actorRole: actor.role,
-                notes: String(shortageNotes).trim(),
-                metadata: { totalRemaining, totalReleasable },
+                notes: notesText,
+                metadata: { totalRemainingUnapproved, totalApprovable, totalShortage },
             });
 
             await transaction.commit();
@@ -1133,12 +1463,100 @@ class StockRequestService {
                 stockRequestId: Number(stockRequestId),
                 requestNumber: sr.RequestNumber,
                 status: nextStatus,
-                shortageNotes: String(shortageNotes).trim(),
+                shortageNotes: notesText,
+                totalShortage,
             };
         } catch (err) {
             await transaction.rollback();
             throw err;
         }
+    }
+
+    /**
+     * Legacy / Shortage alias delegating to Awaiting Replenishment or logging shortage on partially fulfilled requests.
+     */
+    static async recordShortage(pool, stockRequestId, adminUserId, payload = {}) {
+        return this.markAwaitingReplenishment(pool, stockRequestId, adminUserId, payload);
+    }
+
+    /**
+     * Re-evaluates outstanding AWAITING_REPLENISHMENT / PARTIALLY_APPROVED requests
+     * when a Delivery Receipt adds new usable inventory to the Central Warehouse.
+     * Logs a REPLENISHMENT_DETECTED audit event without auto-approving.
+     */
+    static async recheckReplenishmentForMedicines(poolOrTx, medicineIds = [], actorUserId = 1, sourceReference = null) {
+        const cleanMedIds = Array.from(new Set((medicineIds || []).map(Number).filter(id => id > 0)));
+        if (cleanMedIds.length === 0) return [];
+
+        const medList = cleanMedIds.join(',');
+        const findReq = new sql.Request(poolOrTx);
+        const candidates = await findReq.query(`
+            SELECT DISTINCT sr.StockRequestID, sr.RequestNumber, sr.Status
+            FROM Warehouse_StockRequests sr
+            INNER JOIN Warehouse_StockRequestItems sri
+                ON sr.StockRequestID = sri.StockRequestID
+                AND sri.IsDeleted = 0
+            WHERE sr.IsDeleted = 0
+              AND UPPER(REPLACE(LTRIM(RTRIM(sr.Status)), ' ', '_')) IN (
+                  'AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE', 'PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED'
+              )
+              AND sri.MedicineID IN (${medList})
+              AND sri.QuantityRequested > ISNULL(sri.QuantityApproved, 0)
+        `);
+
+        const notified = [];
+        for (const sr of candidates.recordset) {
+            const itemsRes = await new sql.Request(poolOrTx)
+                .input('StockRequestID', sql.BigInt, sr.StockRequestID)
+                .query(`
+                    SELECT sri.MedicineID, wm.ProductName, sri.QuantityRequested, ISNULL(sri.QuantityApproved, 0) AS QuantityApproved
+                    FROM Warehouse_StockRequestItems sri
+                    JOIN Warehouse_Medicines wm ON sri.MedicineID = wm.MedicineID
+                    WHERE sri.StockRequestID = @StockRequestID AND sri.IsDeleted = 0
+                `);
+
+            let totalApprovableNow = 0;
+            const replenishedItems = [];
+            for (const item of itemsRes.recordset) {
+                const rem = Math.max(0, Number(item.QuantityRequested) - Number(item.QuantityApproved));
+                if (rem <= 0) continue;
+                const stock = await this.calculateAvailableStock(poolOrTx, item.MedicineID, 1);
+                const canApprove = Math.min(rem, stock.availableUnreservedQuantity);
+                if (canApprove > 0) {
+                    totalApprovableNow += canApprove;
+                    replenishedItems.push({
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        remainingNeeded: rem,
+                        nowAvailable: stock.availableUnreservedQuantity,
+                        approvableNow: canApprove,
+                    });
+                }
+            }
+
+            if (totalApprovableNow > 0) {
+                await this.logAudit(poolOrTx, {
+                    stockRequestId: sr.StockRequestID,
+                    action: 'REPLENISHMENT_DETECTED',
+                    previousStatus: sr.Status,
+                    newStatus: sr.Status,
+                    actorUserId: actorUserId || 1,
+                    actorRole: 'System Replenishment Monitor',
+                    notes: sourceReference
+                        ? `Replenishment arrived via ${sourceReference}: ${totalApprovableNow} requested unit(s) now available for Warehouse review.`
+                        : `Replenishment arrived: ${totalApprovableNow} requested unit(s) now available for Warehouse review.`,
+                    metadata: { sourceReference, totalApprovableNow, replenishedItems },
+                });
+                notified.push({
+                    stockRequestId: Number(sr.StockRequestID),
+                    requestNumber: sr.RequestNumber,
+                    status: sr.Status,
+                    totalApprovableNow,
+                    replenishedItems,
+                });
+            }
+        }
+        return notified;
     }
 
     /**
@@ -1215,11 +1633,34 @@ class StockRequestService {
 
             for (const item of itemsRes.recordset) {
                 const itemId = Number(item.StockRequestItemID);
-                const approvedQty = Number(item.QuantityApproved ?? item.QuantityRequested);
+                const approvedQty = Number(item.QuantityApproved || 0);
                 const releasedSoFar = Number(item.QuantityReleased || 0);
                 const remaining = Math.max(0, approvedQty - releasedSoFar);
                 if (remaining === 0) continue;
 
+                // 1. Check active reservations locked specifically for this stock request item
+                const resvReq = new sql.Request(transaction);
+                resvReq.input('StockRequestItemID', sql.BigInt, itemId);
+                const resvRes = await resvReq.query(`
+                    SELECT
+                        r.ReservationID, r.InventoryID, r.ReservedQuantity,
+                        wi.BatchNumber, wi.LotNumber, wi.ExpiryDate, wi.UnitCost, wi.ReservedQuantity AS BatchReservedTotal
+                    FROM Warehouse_StockReservations r WITH (UPDLOCK, HOLDLOCK)
+                    JOIN Warehouse_Inventory wi WITH (UPDLOCK, HOLDLOCK) ON r.InventoryID = wi.InventoryID
+                    WHERE r.StockRequestItemID = @StockRequestItemID
+                      AND r.Status IN ('Active', 'Partially Consumed')
+                      AND r.IsDeleted = 0
+                      AND wi.IsDeleted = 0
+                      AND wi.Status = 'Active'
+                      AND (wi.ExpiryDate IS NULL OR wi.ExpiryDate > CAST(GETUTCDATE() AS DATE))
+                    ORDER BY
+                      CASE WHEN wi.ExpiryDate IS NULL THEN 1 ELSE 0 END,
+                      wi.ExpiryDate ASC,
+                      wi.CreatedDate ASC,
+                      wi.InventoryID ASC
+                `);
+
+                // 2. Also fetch unreserved batches in case this is a legacy unreserved approved item
                 const batchReq = new sql.Request(transaction);
                 batchReq.input('MedicineID', sql.Int, item.MedicineID);
                 batchReq.input('LocationID', sql.Int, 1);
@@ -1239,7 +1680,9 @@ class StockRequestService {
                       InventoryID ASC
                 `);
 
-                const liveAvail = batchRes.recordset.reduce((sum, b) => sum + Number(b.QuantityAvailable || 0), 0);
+                const reservedAvail = resvRes.recordset.reduce((sum, r) => sum + Number(r.ReservedQuantity || 0), 0);
+                const unreservedAvail = batchRes.recordset.reduce((sum, b) => sum + Number(b.QuantityAvailable || 0), 0);
+                const liveAvail = reservedAvail + unreservedAvail;
                 liveTotalEligibleAcrossRemaining += liveAvail;
 
                 let desiredRelease;
@@ -1255,12 +1698,12 @@ class StockRequestService {
 
                 if (desiredRelease > remaining) {
                     throw this.httpError(
-                        `Cannot release ${desiredRelease} units of ${item.ProductName}: only ${remaining} remaining unit(s) are unfulfilled.`
+                        `Cannot release ${desiredRelease} units of ${item.ProductName}: only ${remaining} approved unit(s) remain pending release.`
                     );
                 }
                 if (desiredRelease > liveAvail) {
                     throw this.httpError(
-                        `Insufficient eligible Warehouse stock for ${item.ProductName}. Requested release: ${desiredRelease}, live eligible available: ${liveAvail}.`
+                        `Insufficient eligible Warehouse stock for ${item.ProductName}. Requested release: ${desiredRelease}, live eligible available (reserved + unreserved): ${liveAvail}.`
                     );
                 }
 
@@ -1269,6 +1712,7 @@ class StockRequestService {
                         item,
                         desiredRelease,
                         remaining,
+                        reservations: resvRes.recordset,
                         batches: batchRes.recordset,
                     });
                 }
@@ -1318,9 +1762,106 @@ class StockRequestService {
 
             const batchDeductions = [];
             for (const plan of releasePlan) {
-                const { item, desiredRelease, batches } = plan;
+                const { item, desiredRelease, reservations, batches } = plan;
                 let leftToDeduct = desiredRelease;
 
+                // Consume THIS request's reserved batches first (deduct ReservedQuantity, NEVER double-deduct QuantityAvailable)
+                for (const resv of reservations) {
+                    if (leftToDeduct <= 0) break;
+                    const take = Math.min(leftToDeduct, Number(resv.ReservedQuantity || 0));
+                    if (take <= 0) continue;
+
+                    const unitCost = Number(resv.UnitCost || 0);
+                    const totalCost = unitCost * take;
+
+                    const dedResvInvReq = new sql.Request(transaction);
+                    dedResvInvReq.input('InventoryID', sql.BigInt, resv.InventoryID);
+                    dedResvInvReq.input('Qty', sql.Int, take);
+                    dedResvInvReq.input('ModifiedBy', sql.Int, actor.userId);
+                    const dedResvInvRes = await dedResvInvReq.query(`
+                        UPDATE Warehouse_Inventory
+                        SET ReservedQuantity = ReservedQuantity - @Qty,
+                            ModifiedBy = @ModifiedBy,
+                            ModifiedDate = SYSUTCDATETIME()
+                        WHERE InventoryID = @InventoryID
+                          AND ReservedQuantity >= @Qty
+                          AND Status = 'Active'
+                          AND IsDeleted = 0
+                    `);
+                    if (dedResvInvRes.rowsAffected[0] === 0) {
+                        throw this.httpError(`Concurrent reservation mismatch on batch ${resv.LotNumber || resv.BatchNumber}. Please retry.`);
+                    }
+
+                    const remainingResv = Number(resv.ReservedQuantity) - take;
+                    const updResvReq = new sql.Request(transaction);
+                    updResvReq.input('ReservationID', sql.BigInt, resv.ReservationID);
+                    updResvReq.input('RemainingQty', sql.Int, remainingResv > 0 ? remainingResv : Number(resv.ReservedQuantity));
+                    updResvReq.input('NextResvStatus', sql.NVarChar(50), remainingResv > 0 ? 'Partially Consumed' : 'Consumed');
+                    updResvReq.input('ModifiedBy', sql.Int, actor.userId);
+                    await updResvReq.query(`
+                        UPDATE Warehouse_StockReservations
+                        SET ReservedQuantity = @RemainingQty,
+                            Status = @NextResvStatus,
+                            ConsumedDate = CASE WHEN @NextResvStatus = 'Consumed' THEN SYSUTCDATETIME() ELSE ConsumedDate END,
+                            ModifiedBy = @ModifiedBy,
+                            ModifiedDate = SYSUTCDATETIME()
+                        WHERE ReservationID = @ReservationID
+                    `);
+
+                    const diReq = new sql.Request(transaction);
+                    diReq.input('DistributionID', sql.BigInt, distributionId);
+                    diReq.input('InventoryID', sql.BigInt, resv.InventoryID);
+                    diReq.input('StockRequestItemID', sql.BigInt, item.StockRequestItemID);
+                    diReq.input('Quantity', sql.Int, take);
+                    diReq.input('UnitCost', sql.Decimal(18, 4), unitCost);
+                    diReq.input('CreatedBy', sql.Int, actor.userId);
+                    await diReq.query(`
+                        INSERT INTO Warehouse_DistributionItems (
+                            DistributionID, InventoryID, StockRequestItemID, Quantity,
+                            UnitCostAtTimeOfRelease, CreatedBy, CreatedDate, IsDeleted
+                        ) VALUES (
+                            @DistributionID, @InventoryID, @StockRequestItemID, @Quantity,
+                            @UnitCost, @CreatedBy, SYSUTCDATETIME(), 0
+                        )
+                    `);
+
+                    const txReq = new sql.Request(transaction);
+                    txReq.input('InventoryID', sql.BigInt, resv.InventoryID);
+                    txReq.input('LocationID', sql.Int, 1);
+                    txReq.input('MedicineID', sql.Int, item.MedicineID);
+                    txReq.input('TransactionType', sql.NVarChar(50), 'DISTRIBUTION');
+                    txReq.input('ReferenceDocument', sql.NVarChar, 'DISTRIBUTION');
+                    txReq.input('ReferenceID', sql.BigInt, distributionId);
+                    txReq.input('Quantity', sql.Int, -Math.abs(take));
+                    txReq.input('UnitCost', sql.Decimal(18, 4), unitCost);
+                    txReq.input('TotalCost', sql.Decimal(18, 4), totalCost);
+                    txReq.input('Remarks', sql.NVarChar, `Controlled release (reserved FEFO) for ${sr.RequestNumber} via ${distNumber}`);
+                    txReq.input('CreatedBy', sql.Int, actor.userId);
+                    await txReq.query(`
+                        INSERT INTO Warehouse_InventoryTransactions (
+                            InventoryID, LocationID, MedicineID, TransactionType, ReferenceDocument, ReferenceID,
+                            Quantity, UnitCost, TotalCost, Remarks, CreatedBy, CreatedDate
+                        ) VALUES (
+                            @InventoryID, @LocationID, @MedicineID, @TransactionType, @ReferenceDocument, @ReferenceID,
+                            @Quantity, @UnitCost, @TotalCost, @Remarks, @CreatedBy, SYSUTCDATETIME()
+                        )
+                    `);
+
+                    batchDeductions.push({
+                        medicineId: Number(item.MedicineID),
+                        productName: item.ProductName,
+                        inventoryId: Number(resv.InventoryID),
+                        lotNumber: resv.LotNumber,
+                        batchNumber: resv.BatchNumber,
+                        expiryDate: resv.ExpiryDate ? new Date(resv.ExpiryDate).toISOString().slice(0, 10) : null,
+                        releasedQuantity: take,
+                        fromReservation: true,
+                    });
+
+                    leftToDeduct -= take;
+                }
+
+                // Fallback ONLY for legacy unreserved approved items
                 for (const batch of batches) {
                     if (leftToDeduct <= 0) break;
                     const take = Math.min(leftToDeduct, Number(batch.QuantityAvailable));
@@ -1394,13 +1935,14 @@ class StockRequestService {
                         batchNumber: batch.BatchNumber,
                         expiryDate: batch.ExpiryDate ? new Date(batch.ExpiryDate).toISOString().slice(0, 10) : null,
                         releasedQuantity: take,
+                        fromReservation: false,
                     });
 
                     leftToDeduct -= take;
                 }
 
                 const newReleased = Number(item.QuantityReleased || 0) + desiredRelease;
-                const newUnfulfilled = Math.max(0, Number(item.QuantityApproved ?? item.QuantityRequested) - newReleased);
+                const newUnfulfilled = Math.max(0, Number(item.QuantityRequested || 0) - newReleased);
                 const updItemReq = new sql.Request(transaction);
                 updItemReq.input('StockRequestItemID', sql.BigInt, item.StockRequestItemID);
                 updItemReq.input('QuantityReleased', sql.Int, newReleased);
@@ -1419,13 +1961,21 @@ class StockRequestService {
             const remCheckReq = new sql.Request(transaction);
             remCheckReq.input('StockRequestID', sql.BigInt, stockRequestId);
             const remCheckRes = await remCheckReq.query(`
-                SELECT ISNULL(SUM(
-                    CASE
-                        WHEN ISNULL(QuantityApproved, QuantityRequested) > ISNULL(QuantityReleased, 0)
-                        THEN ISNULL(QuantityApproved, QuantityRequested) - ISNULL(QuantityReleased, 0)
-                        ELSE 0
-                    END
-                ), 0) AS TotalRemainingOverall
+                SELECT
+                    ISNULL(SUM(
+                        CASE
+                            WHEN QuantityRequested > ISNULL(QuantityReleased, 0)
+                            THEN QuantityRequested - ISNULL(QuantityReleased, 0)
+                            ELSE 0
+                        END
+                    ), 0) AS TotalRemainingOverall,
+                    ISNULL(SUM(
+                        CASE
+                            WHEN ISNULL(QuantityApproved, 0) > ISNULL(QuantityReleased, 0)
+                            THEN ISNULL(QuantityApproved, 0) - ISNULL(QuantityReleased, 0)
+                            ELSE 0
+                        END
+                    ), 0) AS TotalApprovedRemaining
                 FROM Warehouse_StockRequestItems
                 WHERE StockRequestID = @StockRequestID AND IsDeleted = 0
             `);
@@ -1444,8 +1994,6 @@ class StockRequestService {
                     ModifiedDate = SYSUTCDATETIME()
                 WHERE StockRequestID = @StockRequestID
             `);
-
-            await this.consumeReservationsForDistribution(transaction, distributionId, actor.userId);
 
             await this.logAudit(transaction, {
                 stockRequestId,
@@ -1523,7 +2071,7 @@ class StockRequestService {
             const resvRes = await resvReq.query(`
                 SELECT ReservationID, InventoryID, ReservedQuantity
                 FROM Warehouse_StockReservations WITH (UPDLOCK, HOLDLOCK)
-                WHERE StockRequestID = @StockRequestID AND Status = 'Active' AND IsDeleted = 0
+                WHERE StockRequestID = @StockRequestID AND Status IN ('Active', 'Partially Consumed') AND IsDeleted = 0
             `);
 
             for (const r of resvRes.recordset) {

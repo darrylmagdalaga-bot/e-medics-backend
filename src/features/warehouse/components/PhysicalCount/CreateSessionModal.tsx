@@ -1,7 +1,8 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { ClipboardCheck, X, Clock } from 'lucide-react';
 import { Button } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface CreateSessionModalProps {
@@ -66,13 +67,15 @@ export function CreateSessionModal({
               <label className="text-xs font-semibold text-muted-foreground block mb-1">
                 Warehouse / Storage Location
               </label>
-              <select
-                value={locationId}
-                onChange={(e) => setLocationId(Number(e.target.value))}
-                className="w-full h-9 rounded-md border border-border bg-background px-3 text-sm focus:outline-hidden"
-              >
-                <option value={1}>Location #1 - Main Central Warehouse</option>
-              </select>
+              <SelectBox
+                value={String(locationId)}
+                onValueChange={(v) => setLocationId(Number(v))}
+                searchable={false}
+                triggerClassName="h-9 text-sm"
+                options={[
+                  { value: '1', label: 'Location #1 - Main Central Warehouse' },
+                ]}
+              />
             </div>
 
             <div>

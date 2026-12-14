@@ -48,9 +48,7 @@ export function Sidebar({ currentPage, onNavigate, onLogout, isOpen = false, onC
       <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-sidebar border-r border-sidebar-border flex flex-col h-screen transform transition-transform duration-300 ease-in-out ${isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}>
         <div className="p-6 border-b border-sidebar-border flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20 shrink-0">
-              <Activity className="w-6 h-6 text-primary-foreground" />
-            </div>
+            <img src="/emedics_logo.png" alt="eMEDICS" className="w-10 h-10 object-contain shrink-0 select-none drop-shadow-[0_4px_12px_rgba(22,184,255,0.35)]" />
             <div>
               <h2 className="font-semibold text-sidebar-foreground tracking-tight">eMEDICS</h2>
               <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">Inventory & Supply</p>

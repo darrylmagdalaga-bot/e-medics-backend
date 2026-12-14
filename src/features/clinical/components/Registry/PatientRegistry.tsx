@@ -18,6 +18,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { clinicalApi } from '../../api';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { PatientRecord } from '../../types';
 
 interface PatientRegistryProps {
@@ -215,26 +216,29 @@ export function PatientRegistry({ onSelectPatient, onStartConsultation }: Patien
               />
             </div>
 
-            <select
+            <SelectBox
               value={barangayFilter}
-              onChange={(e) => setBarangayFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
-            >
-              <option value="">All Barangays</option>
-              {CATBALOGAN_BARANGAYS.map((b) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
+              onValueChange={setBarangayFilter}
+              containerClassName="w-44"
+              triggerClassName="rounded-xl text-xs"
+              options={[
+                { value: '', label: 'All Barangays' },
+                ...CATBALOGAN_BARANGAYS.map((b) => ({ value: b, label: b })),
+              ]}
+            />
 
-            <select
+            <SelectBox
               value={genderFilter}
-              onChange={(e) => setGenderFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-200 focus:outline-none"
-            >
-              <option value="">All Genders</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-            </select>
+              onValueChange={setGenderFilter}
+              searchable={false}
+              containerClassName="w-36"
+              triggerClassName="rounded-xl text-xs"
+              options={[
+                { value: '', label: 'All Genders' },
+                { value: 'Male', label: 'Male' },
+                { value: 'Female', label: 'Female' },
+              ]}
+            />
           </div>
 
           <button
@@ -439,61 +443,64 @@ export function PatientRegistry({ onSelectPatient, onStartConsultation }: Patien
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Gender</label>
-                  <select
+                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px] block mb-1">Gender</label>
+                  <SelectBox
                     value={formData.Gender}
-                    onChange={(e) => setFormData({ ...formData, Gender: e.target.value })}
-                    className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  >
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
+                    onValueChange={(v) => setFormData({ ...formData, Gender: v })}
+                    searchable={false}
+                    triggerClassName="rounded-xl"
+                    options={[
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                    ]}
+                  />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Civil Status</label>
-                  <select
+                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px] block mb-1">Civil Status</label>
+                  <SelectBox
                     value={formData.CivilStatus}
-                    onChange={(e) => setFormData({ ...formData, CivilStatus: e.target.value })}
-                    className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  >
-                    <option value="Single">Single</option>
-                    <option value="Married">Married</option>
-                    <option value="Widowed">Widowed</option>
-                    <option value="Separated">Separated</option>
-                  </select>
+                    onValueChange={(v) => setFormData({ ...formData, CivilStatus: v })}
+                    searchable={false}
+                    triggerClassName="rounded-xl"
+                    options={[
+                      { value: 'Single', label: 'Single' },
+                      { value: 'Married', label: 'Married' },
+                      { value: 'Widowed', label: 'Widowed' },
+                      { value: 'Separated', label: 'Separated' },
+                    ]}
+                  />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Blood Type</label>
-                  <select
+                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px] block mb-1">Blood Type</label>
+                  <SelectBox
                     value={formData.BloodType}
-                    onChange={(e) => setFormData({ ...formData, BloodType: e.target.value })}
-                    className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  >
-                    <option value="A+">A+</option>
-                    <option value="A-">A-</option>
-                    <option value="B+">B+</option>
-                    <option value="B-">B-</option>
-                    <option value="AB+">AB+</option>
-                    <option value="AB-">AB-</option>
-                    <option value="O+">O+</option>
-                    <option value="O-">O-</option>
-                  </select>
+                    onValueChange={(v) => setFormData({ ...formData, BloodType: v })}
+                    searchable={false}
+                    triggerClassName="rounded-xl"
+                    options={[
+                      { value: 'A+', label: 'A+' },
+                      { value: 'A-', label: 'A-' },
+                      { value: 'B+', label: 'B+' },
+                      { value: 'B-', label: 'B-' },
+                      { value: 'AB+', label: 'AB+' },
+                      { value: 'AB-', label: 'AB-' },
+                      { value: 'O+', label: 'O+' },
+                      { value: 'O-', label: 'O-' },
+                    ]}
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Barangay *</label>
-                  <select
+                  <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px] block mb-1">Barangay *</label>
+                  <SelectBox
                     required
                     value={formData.Barangay}
-                    onChange={(e) => setFormData({ ...formData, Barangay: e.target.value })}
-                    className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  >
-                    {CATBALOGAN_BARANGAYS.map(b => (
-                      <option key={b} value={b}>{b}</option>
-                    ))}
-                  </select>
+                    onValueChange={(v) => setFormData({ ...formData, Barangay: v })}
+                    triggerClassName="rounded-xl"
+                    options={CATBALOGAN_BARANGAYS.map(b => ({ value: b, label: b }))}
+                  />
                 </div>
                 <div>
                   <label className="font-semibold text-slate-600 dark:text-slate-400 uppercase text-[10px]">Detailed Address</label>

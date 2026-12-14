@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { API_URL } from '../../app/api-config';
+import { API_URL, getActiveUserId } from '../../app/api-config';
 
 export interface EntityPageProps<T> {
   config: EntityConfig<T>;
@@ -24,9 +24,15 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
     title: rawConfig.title || rawConfig.entityName || 'Entity',
     description: rawConfig.description || rawConfig.entityNamePlural,
     api: rawConfig.api || {
-      fetch: () => fetch(`${API_URL}${rawConfig.apiEndpoint}`).then(res => res.json()),
+      fetch: () => fetch(`${API_URL}${rawConfig.apiEndpoint}`, {
+        headers: { 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+      }).then(res => res.json()),
       create: async (data: any) => {
-        const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}`, { method: 'POST', body: JSON.stringify(data), headers: {'Content-Type':'application/json'} });
+        const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}`, {
+          method: 'POST',
+          body: JSON.stringify(data),
+          headers: { 'Content-Type': 'application/json', 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+        });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
           throw new Error(json.message || json.error || `Failed to create ${rawConfig.entityName || 'record'}`);
@@ -34,14 +40,21 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
         return json;
       },
       update: async (id: string, data: any) => {
-        const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}/${id}`, { method: 'PUT', body: JSON.stringify(data), headers: {'Content-Type':'application/json'} });
+        const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(data),
+          headers: { 'Content-Type': 'application/json', 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+        });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.success === false) {
           throw new Error(json.message || json.error || `Failed to update ${rawConfig.entityName || 'record'}`);
         }
         return json;
       },
-      delete: (id: string) => fetch(`${API_URL}${rawConfig.apiEndpoint}/${id}`, { method: 'DELETE' })
+      delete: (id: string) => fetch(`${API_URL}${rawConfig.apiEndpoint}/${id}`, {
+        method: 'DELETE',
+        headers: { 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' }
+      })
     }
   }), [rawConfig]);
 
@@ -59,7 +72,16 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
   
   // Selected Item State
   const [selectedItem, setSelectedItem] = useState<T | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const pending = sessionStorage.getItem('warehouse_pending_search');
+      if (pending) {
+        sessionStorage.removeItem('warehouse_pending_search');
+        return pending;
+      }
+    }
+    return '';
+  });
   const formDefaultValues = React.useMemo(() => selectedItem || {}, [selectedItem]);
 
   // Stabilize fetch function reference to prevent infinite loops
@@ -88,8 +110,19 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
 
   useEffect(() => {
     const handleRefresh = () => loadData();
+    const handleGlobalSearch = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      if (typeof custom.detail === 'string') {
+        setSearchQuery(custom.detail);
+        sessionStorage.removeItem('warehouse_pending_search');
+      }
+    };
     window.addEventListener('warehouse-refresh', handleRefresh);
-    return () => window.removeEventListener('warehouse-refresh', handleRefresh);
+    window.addEventListener('warehouse-global-search', handleGlobalSearch);
+    return () => {
+      window.removeEventListener('warehouse-refresh', handleRefresh);
+      window.removeEventListener('warehouse-global-search', handleGlobalSearch);
+    };
   }, [loadData]);
 
   // Handlers
@@ -106,7 +139,7 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
   const fetchFullItemDetails = async (item: T) => {
     if (!rawConfig.apiEndpoint || !item?.id) return item;
     try {
-      const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}/${item.id}`);
+      const res = await fetch(`${API_URL}${rawConfig.apiEndpoint}/${item.id}`, { headers: { 'x-user-id': getActiveUserId(), 'Bypass-Tunnel-Reminder': 'true' } });
       if (res.ok) {
         const detail = await res.json();
         return { ...item, ...detail };
@@ -196,6 +229,7 @@ export function EntityPage<T extends { id?: string | number }>({ config: rawConf
         description={config.description}
         canCreate={config.permissions.canCreate}
         canExport={config.permissions.canExport}
+        searchValue={searchQuery}
         onSearch={handleSearch}
         onCreateClick={handleCreate}
         onExportClick={() => toast.info("Export functionality triggered")}

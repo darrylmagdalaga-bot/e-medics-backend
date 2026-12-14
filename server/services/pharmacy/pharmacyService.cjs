@@ -85,9 +85,9 @@ class PharmacyService {
         // 4. Warehouse integration metrics for City Pharmacy (LocationID = 2)
         const whIntegrationRes = await pool.request().query(`
             SELECT
-                (SELECT COUNT(*) FROM Warehouse_Distributions WHERE Status = 'Issued' AND IsDeleted = 0 AND (DestinationLocationID = 2 OR DestinationLocationID IS NULL)) AS pendingDistributions,
-                (SELECT COUNT(*) FROM Warehouse_StockRequests WHERE IsDeleted = 0 AND RequestingLocationID = 2 AND Status IN ('Pending', 'Submitted', 'SUBMITTED', 'Under Review', 'UNDER_REVIEW')) AS pendingStockRequests,
-                (SELECT COUNT(*) FROM Warehouse_StockRequests WHERE IsDeleted = 0 AND RequestingLocationID = 2 AND Status IN ('Approved', 'APPROVED', 'STOCK_UNAVAILABLE', 'READY_FOR_FULFILLMENT', 'Partially Fulfilled', 'PARTIALLY_FULFILLED')) AS approvedStockRequests,
+                (SELECT COUNT(*) FROM Warehouse_Distributions d WHERE d.Status = 'Issued' AND d.IsDeleted = 0 AND (d.DestinationLocationID = 2 OR d.DestinationLocationID IS NULL) AND EXISTS (SELECT 1 FROM Warehouse_DistributionItems di WHERE di.DistributionID = d.DistributionID AND di.IsDeleted = 0)) AS pendingDistributions,
+                (SELECT COUNT(*) FROM Warehouse_StockRequests WHERE IsDeleted = 0 AND RequestingLocationID = 2 AND Status IN ('Pending', 'Submitted', 'SUBMITTED', 'Under Review', 'UNDER_REVIEW', 'Awaiting Replenishment', 'AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE')) AS pendingStockRequests,
+                (SELECT COUNT(*) FROM Warehouse_StockRequests WHERE IsDeleted = 0 AND RequestingLocationID = 2 AND Status IN ('Approved', 'APPROVED', 'Partially Approved', 'PARTIALLY_APPROVED', 'READY_FOR_FULFILLMENT', 'Partially Fulfilled', 'PARTIALLY_FULFILLED')) AS approvedStockRequests,
                 (SELECT COUNT(*) FROM Warehouse_Distributions WHERE IsDeleted = 0 AND DestinationLocationID = 2 AND HasDiscrepancy = 1) AS discrepancyCount
         `);
 
@@ -198,6 +198,8 @@ class PharmacyService {
                 m.Form,
                 COALESCE(mu.UnitName, m.Form, 'Unit') AS UnitName,
                 m.Classification,
+                m.Status AS MedicineStatus,
+                ISNULL(m.IsActive, 1) AS MedicineIsActive,
                 s.Quantity,
                 s.InitialQuantity,
                 s.LotNumber,
@@ -287,6 +289,7 @@ class PharmacyService {
             GROUP BY 
                 d.DistributionID, d.DistributionNumber, d.ReferenceStockRequestID, sr.RequestNumber,
                 d.SourceLocationID, d.DestinationLocationID, d.ReleasedDate, d.Status, d.Remarks, relUser.FullName
+            HAVING COUNT(di.DistributionItemID) > 0
             ORDER BY d.ReleasedDate DESC, d.DistributionID DESC
         `;
         const res = await pool.request().query(query);
@@ -340,7 +343,7 @@ class PharmacyService {
             FROM Warehouse_Medicines m
             LEFT JOIN Warehouse_MedicineCategories c ON m.CategoryID = c.CategoryID
             LEFT JOIN Medicine_Unit u ON m.BaseUnitID = u.UnitID
-            WHERE m.IsDeleted = 0 AND m.Status = 'Active'
+            WHERE m.IsDeleted = 0 AND ISNULL(m.IsActive, 1) = 1 AND m.Status = 'Active'
         `;
 
         if (search && search.trim() !== '') {
@@ -389,11 +392,11 @@ class PharmacyService {
             const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
             const countReq = new sql.Request(transaction);
             const countRes = await countReq.query(`
-                SELECT COUNT(*) AS count 
-                FROM Warehouse_StockRequests 
-                WHERE RequestNumber LIKE 'SR-PHM-${datePrefix}%'
+                SELECT ISNULL(MAX(TRY_CAST(RIGHT(RequestNumber, 4) AS INT)), 0) AS maxSeq
+                FROM Warehouse_StockRequests WITH (UPDLOCK, HOLDLOCK)
+                WHERE RequestNumber LIKE 'SR-PHM-${datePrefix}-%'
             `);
-            const seq = (countRes.recordset[0]?.count || 0) + 1;
+            const seq = (countRes.recordset[0]?.maxSeq || 0) + 1;
             const requestNumber = `SR-PHM-${datePrefix}-${String(seq).padStart(4, '0')}`;
 
             const headerReq = new sql.Request(transaction);
@@ -430,11 +433,11 @@ class PharmacyService {
                 await itemReq.query(`
                     INSERT INTO Warehouse_StockRequestItems (
                         StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased,
-                        CreatedBy, CreatedDate, IsDeleted
+                        QuantityUnfulfilled, CreatedBy, CreatedDate, IsDeleted
                     )
                     VALUES (
-                        @StockRequestID, @MedicineID, @QuantityRequested, @QuantityRequested, 0,
-                        @CreatedBy, SYSUTCDATETIME(), 0
+                        @StockRequestID, @MedicineID, @QuantityRequested, 0, 0,
+                        0, @CreatedBy, SYSUTCDATETIME(), 0
                     )
                 `);
             }
@@ -884,8 +887,8 @@ class PharmacyService {
                     SELECT
                         ISNULL((
                             SELECT SUM(
-                                CASE WHEN ISNULL(QuantityApproved, QuantityRequested) > ISNULL(QuantityReleased, 0)
-                                     THEN ISNULL(QuantityApproved, QuantityRequested) - ISNULL(QuantityReleased, 0)
+                                CASE WHEN QuantityRequested > ISNULL(QuantityReleased, 0)
+                                     THEN QuantityRequested - ISNULL(QuantityReleased, 0)
                                      ELSE 0 END
                             )
                             FROM Warehouse_StockRequestItems
@@ -1123,6 +1126,8 @@ class PharmacyService {
                 const stockCheckRes = await stockCheckReq.query(`
                     SELECT 
                         m.ProductName,
+                        m.Status AS MedicineStatus,
+                        ISNULL(m.IsActive, 1) AS MedicineIsActive,
                         COALESCE(SUM(s.Quantity), 0) AS AvailableQuantity
                     FROM Warehouse_Medicines m
                     LEFT JOIN Pharmacy_Stocks s 
@@ -1130,8 +1135,8 @@ class PharmacyService {
                           AND s.IsActive = 1 
                           AND s.Quantity > 0 
                           AND s.ExpiryDate > CAST(GETDATE() AS DATE)
-                    WHERE m.MedicineID = @MedicineID
-                    GROUP BY m.ProductName
+                    WHERE m.MedicineID = @MedicineID AND m.IsDeleted = 0
+                    GROUP BY m.ProductName, m.Status, m.IsActive
                 `);
 
                 if (!stockCheckRes.recordset.length) {
@@ -1139,6 +1144,9 @@ class PharmacyService {
                 }
 
                 const medInfo = stockCheckRes.recordset[0];
+                if (!Boolean(medInfo.MedicineIsActive) || String(medInfo.MedicineStatus || '').toLowerCase().trim() !== 'active') {
+                    throw new Error(`Medicine '${medInfo.ProductName}' is Inactive and cannot be selected for new routine dispensing.`);
+                }
                 const available = Number(medInfo.AvailableQuantity || 0);
                 const requested = Number(item.quantity);
 

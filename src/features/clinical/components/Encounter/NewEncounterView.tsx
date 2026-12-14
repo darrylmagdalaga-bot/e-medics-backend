@@ -20,6 +20,7 @@ import {
   X
 } from 'lucide-react';
 import { clinicalApi } from '../../api';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { API_URL } from '../../../../app/api-config';
 import { PatientRecord, VitalSigns } from '../../types';
 
@@ -352,18 +353,20 @@ export function NewEncounterView({
             </div>
 
             <div>
-              <label className="text-[10px] font-semibold text-slate-500 uppercase">Consultation Type</label>
-              <select
+              <label className="text-[10px] font-semibold text-slate-500 uppercase block mb-1">Consultation Type</label>
+              <SelectBox
                 value={encounterType}
-                onChange={(e) => setEncounterType(e.target.value)}
-                className="w-full mt-1 p-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-              >
-                <option value="Consultation">General Consultation</option>
-                <option value="Follow-up">Follow-up Visit</option>
-                <option value="Routine Checkup">Routine Preventive Checkup</option>
-                <option value="Emergency">Emergency Triage</option>
-                <option value="Maternal & Child">Maternal & Child Health</option>
-              </select>
+                onValueChange={setEncounterType}
+                searchable={false}
+                triggerClassName="rounded-xl text-xs"
+                options={[
+                  { value: 'Consultation', label: 'General Consultation' },
+                  { value: 'Follow-up', label: 'Follow-up Visit' },
+                  { value: 'Routine Checkup', label: 'Routine Preventive Checkup' },
+                  { value: 'Emergency', label: 'Emergency Triage' },
+                  { value: 'Maternal & Child', label: 'Maternal & Child Health' },
+                ]}
+              />
             </div>
           </div>
 

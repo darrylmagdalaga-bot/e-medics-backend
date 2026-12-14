@@ -63,7 +63,7 @@ const columns: Column<any>[] = [
     header: 'Priority', 
     accessorKey: 'Priority',
     cell: (row) => {
-      let color = 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300';
+      let color = 'bg-secondary text-muted-foreground border-border';
       if (row.Priority === 'Urgent') color = 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 border border-orange-500/20';
       if (row.Priority === 'Emergency') color = 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 border border-red-500/20';
       return <span className={`px-2 py-1 rounded text-xs font-semibold ${color}`}>{row.Priority}</span>;
@@ -74,14 +74,19 @@ const columns: Column<any>[] = [
     header: 'Status', 
     accessorKey: 'Status',
     cell: (row) => {
-      let color = 'bg-gray-100 text-gray-800';
+      let color = 'bg-secondary text-muted-foreground border-border';
       const ns = String(row.Status || '').trim().toUpperCase().replace(/\s+/g, '_');
-      if (['SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'STOCK_UNAVAILABLE'].includes(ns)) {
-        color = ns === 'STOCK_UNAVAILABLE'
-          ? 'bg-orange-500/15 text-orange-700 dark:text-orange-400 border border-orange-500/30'
-          : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30';
+      let label = row.Status || 'Submitted';
+      if (['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(ns)) {
+        color = 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30';
+        if (ns === 'UNDER_REVIEW') label = 'Under Review';
+      } else if (['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(ns)) {
+        color = 'bg-orange-500/15 text-orange-700 dark:text-orange-400 border border-orange-500/30';
+        label = 'Awaiting Replenishment';
       } else if (['PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED'].includes(ns)) {
         color = 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30';
+        if (ns === 'PARTIALLY_APPROVED') label = 'Partially Approved';
+        if (ns === 'PARTIALLY_FULFILLED') label = 'Partially Fulfilled';
       } else if (['APPROVED', 'RESERVED', 'READY_FOR_FULFILLMENT'].includes(ns)) {
         color = 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30';
       } else if (['READY_FOR_ISSUANCE', 'ISSUED', 'IN_TRANSIT'].includes(ns)) {
@@ -93,7 +98,7 @@ const columns: Column<any>[] = [
       } else if (['REJECTED', 'CANCELLED'].includes(ns)) {
         color = 'bg-destructive/15 text-destructive border border-destructive/30';
       }
-      return <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${color}`}>{row.Status}</span>;
+      return <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${color}`}>{label}</span>;
     }
   },
   { id: 'ItemCount', header: 'Items', accessorKey: 'ItemCount' }
@@ -108,8 +113,8 @@ export function StockRequests() {
   });
 
   const { data: medicines = [] } = useQuery({
-    queryKey: ['warehouse-medicines'],
-    queryFn: () => fetch(`${API_URL}/api/warehouse/medicines`).then(res => res.json())
+    queryKey: ['warehouse-medicines-active'],
+    queryFn: () => fetch(`${API_URL}/api/warehouse/medicines?activeOnly=true`).then(res => res.json())
   });
 
   const config: EntityConfig<StockRequestFormData> = {
@@ -134,11 +139,14 @@ export function StockRequests() {
       if (statusFilter === 'Pending') {
         return data.filter((r: any) => ['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(n(r.Status)));
       }
+      if (statusFilter === 'Awaiting Replenishment') {
+        return data.filter((r: any) => ['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(n(r.Status)));
+      }
       if (statusFilter === 'Partially Approved') {
         return data.filter((r: any) => ['PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED', 'PARTIALLY_RECEIVED'].includes(n(r.Status)));
       }
       if (statusFilter === 'Approved') {
-        return data.filter((r: any) => ['APPROVED', 'RESERVED', 'READY_FOR_FULFILLMENT', 'STOCK_UNAVAILABLE'].includes(n(r.Status)));
+        return data.filter((r: any) => ['APPROVED', 'RESERVED', 'READY_FOR_FULFILLMENT'].includes(n(r.Status)));
       }
       if (statusFilter === 'In Transit') {
         return data.filter((r: any) => ['READY_FOR_ISSUANCE', 'ISSUED', 'IN_TRANSIT'].includes(n(r.Status)) || (r.OpenDistributionCount || 0) > 0);
@@ -206,10 +214,10 @@ export function StockRequests() {
                  {(upperStatus === 'SUBMITTED' || upperStatus === 'PENDING') && (
                    <>
                     <Button type="button" onClick={() => handleAction('Approved')} variant="default" className="bg-emerald-600 hover:bg-emerald-700 text-xs sm:text-sm">
-                      <CheckCircle2 className="w-4 h-4 mr-1.5"/> Approve
+                      <CheckCircle2 className="w-4 h-4 mr-1.5"/> Approve Request
                     </Button>
                     <Button type="button" onClick={() => handleAction('Rejected')} variant="destructive" className="text-xs sm:text-sm">
-                      <XCircle className="w-4 h-4 mr-1.5"/> Reject
+                      <XCircle className="w-4 h-4 mr-1.5"/> Reject Request
                     </Button>
                    </>
                  )}
@@ -538,10 +546,10 @@ export function StockRequests() {
     renderMobileCard: (row: any, actions) => {
       let statusTone = 'bg-muted text-foreground';
       const ns = String(row.Status || '').trim().toUpperCase().replace(/\s+/g, '_');
-      if (['SUBMITTED', 'PENDING', 'UNDER_REVIEW', 'STOCK_UNAVAILABLE'].includes(ns)) {
-        statusTone = ns === 'STOCK_UNAVAILABLE'
-          ? 'bg-orange-500/15 text-orange-700 dark:text-orange-400 border border-orange-500/30'
-          : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30';
+      if (['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(ns)) {
+        statusTone = 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30';
+      } else if (['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(ns)) {
+        statusTone = 'bg-orange-500/15 text-orange-700 dark:text-orange-400 border border-orange-500/30';
       } else if (['PARTIALLY_APPROVED', 'PARTIALLY_FULFILLED'].includes(ns)) {
         statusTone = 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30';
       } else if (['APPROVED', 'RESERVED', 'READY_FOR_FULFILLMENT'].includes(ns)) {

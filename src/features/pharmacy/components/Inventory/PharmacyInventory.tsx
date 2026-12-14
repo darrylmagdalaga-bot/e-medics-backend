@@ -15,6 +15,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { pharmacyApi } from '../../api';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { PharmacyStockItem } from '../../types';
 import { PharmacyTab } from '../Layout/PharmacyLayout';
 
@@ -31,6 +32,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortMode, setSortMode] = useState<SortMode>('fefo');
+  const [expandedStockId, setExpandedStockId] = useState<number | null>(null);
 
   const fetchInventory = useCallback(async () => {
     try {
@@ -89,7 +91,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-[#009B63] dark:text-[#00E69A] border border-emerald-500/30">
             <CheckCircle2 className="w-3 h-3" /> Good
           </span>
         );
@@ -121,7 +123,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
               placeholder="Search medicine name, generic, batch #, or distribution reference..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-9 py-2 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-emerald-500 text-foreground"
+              className="w-full pl-9 pr-9 py-2 bg-background border border-border rounded-xl text-xs focus:outline-none focus:border-[#009B63] dark:focus:border-[#00C982] text-foreground"
             />
             {search && (
               <button
@@ -139,14 +141,14 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                 onClick={() => onNavigate('requests')}
                 className="px-3.5 py-2 rounded-xl bg-muted hover:bg-muted/80 text-foreground border border-border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5 text-emerald-500" />
+                <Send className="w-3.5 h-3.5 text-[#009B63] dark:text-[#00E69A]" />
                 <span>Request Stock</span>
               </button>
             )}
             <button
               onClick={fetchInventory}
               disabled={loading}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl bg-[#009B63] hover:bg-[#008653] dark:bg-[#00C982] dark:hover:bg-[#00B070] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -162,7 +164,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                 onClick={() => setStatusFilter(f.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   statusFilter === f.id
-                    ? 'bg-emerald-600 text-white shadow-sm'
+                    ? 'bg-[#009B63] dark:bg-[#00C982] text-white shadow-sm'
                     : 'bg-muted text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -173,15 +175,14 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
 
           <div className="flex items-center gap-2">
             <ArrowUpDown className="w-4 h-4 text-muted-foreground shrink-0" />
-            <select
+            <SelectBox
               value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as SortMode)}
-              className="px-2.5 py-1.5 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none cursor-pointer"
-            >
-              {sortOptions.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
-            </select>
+              onValueChange={(v) => setSortMode(v as SortMode)}
+              searchable={false}
+              containerClassName="w-48"
+              triggerClassName="h-9 rounded-xl text-xs"
+              options={sortOptions.map((o) => ({ value: o.id, label: o.label }))}
+            />
           </div>
         </div>
       </div>
@@ -194,7 +195,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
           </div>
           <button
             onClick={fetchInventory}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-[#009B63] dark:bg-[#00C982] text-white text-xs font-bold cursor-pointer"
           >
             Retry
           </button>
@@ -203,7 +204,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
 
       <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
         <div className="flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-emerald-500" />
+          <ShieldCheck className="w-4 h-4 text-[#009B63] dark:text-[#00E69A]" />
           <span>
             Sorted by <strong>First Expiry, First Out (FEFO)</strong> — expired batches are automatically excluded from available dispensing stock
           </span>
@@ -218,7 +219,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
         {loading ? (
           <div className="bg-card border border-border rounded-2xl p-10 text-center">
             <div className="flex items-center justify-center gap-2 text-muted-foreground">
-              <RefreshCw className="w-5 h-5 text-emerald-500 animate-spin" />
+              <RefreshCw className="w-5 h-5 text-[#009B63] dark:text-[#00E69A] animate-spin" />
               <span className="text-xs font-bold">Loading inventory...</span>
             </div>
           </div>
@@ -242,8 +243,13 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-bold text-foreground text-sm truncate">
-                    {item.ProductName}
+                  <div className="font-bold text-foreground text-sm truncate flex items-center gap-1.5">
+                    <span className="truncate">{item.ProductName}</span>
+                    {(item.MedicineIsActive === false || item.MedicineIsActive === 0 || (item.MedicineStatus && item.MedicineStatus.toLowerCase() !== 'active')) && (
+                      <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200">
+                        Inactive
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 flex-wrap">
                     <span>{item.GenericName}</span>
@@ -289,22 +295,39 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-mono font-semibold px-2 py-0.5 rounded-md bg-muted text-foreground border border-border text-xs">
-                  {item.LotNumber}
+              <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-border/60">
+                <span className="font-mono font-semibold px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border text-xs">
+                  Batch: {item.LotNumber}
                 </span>
-                {item.SourceDistributionNumber ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                    <Layers className="w-3 h-3" /> {item.SourceDistributionNumber}
-                  </span>
-                ) : item.DistributionItemID ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                    <Layers className="w-3 h-3" /> Dist #{item.DistributionItemID}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground text-[11px]">Opening Stock</span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setExpandedStockId(expandedStockId === item.StockID ? null : item.StockID)}
+                  className="text-xs font-bold text-[#009B63] dark:text-[#00E69A] hover:underline cursor-pointer"
+                >
+                  {expandedStockId === item.StockID ? 'Hide Details' : 'Batch Details'}
+                </button>
               </div>
+
+              {expandedStockId === item.StockID && (
+                <div className="pt-2.5 border-t border-border/70 grid grid-cols-2 gap-2 text-xs bg-secondary/40 p-3 rounded-xl">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-muted-foreground block">Full Expiry Date</span>
+                    <span className="font-bold text-foreground">{new Date(item.ExpiryDate).toLocaleDateString()}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-muted-foreground block">Date Received</span>
+                    <span className="font-bold text-foreground">{item.DateReceived ? new Date(item.DateReceived).toLocaleDateString() : '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-muted-foreground block">Initial Quantity</span>
+                    <span className="font-bold text-foreground">{(item.InitialQuantity || item.Quantity).toLocaleString()} {item.UnitName || 'units'}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-muted-foreground block">Warehouse Source</span>
+                    <span className="font-mono font-bold text-foreground">{item.SourceDistributionNumber || (item.DistributionItemID ? 'Dist #' + item.DistributionItemID : 'Opening Stock')}</span>
+                  </div>
+                </div>
+              )}
             </div>
           ))
         )}
@@ -331,7 +354,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-muted-foreground">
                     <div className="flex items-center justify-center gap-2">
-                      <RefreshCw className="w-5 h-5 text-emerald-500 animate-spin" />
+                      <RefreshCw className="w-5 h-5 text-[#009B63] dark:text-[#00E69A] animate-spin" />
                       <span>Loading pharmacy inventory...</span>
                     </div>
                   </td>
@@ -349,8 +372,13 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                     className="hover:bg-muted/30 transition-colors"
                   >
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-foreground text-sm">
-                        {item.ProductName}
+                      <div className="font-bold text-foreground text-sm flex items-center gap-1.5 flex-wrap">
+                        <span>{item.ProductName}</span>
+                        {(item.MedicineIsActive === false || item.MedicineIsActive === 0 || (item.MedicineStatus && item.MedicineStatus.toLowerCase() !== 'active')) && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200">
+                            Inactive
+                          </span>
+                        )}
                       </div>
                       <div className="text-muted-foreground text-[11px] flex items-center gap-1.5 mt-0.5">
                         <span>{item.GenericName}</span>
@@ -396,7 +424,7 @@ export function PharmacyInventory({ onNavigate }: PharmacyInventoryProps = {}) {
                       <div className={`text-sm font-black ${
                         item.StockStatus === 'Expired'
                           ? 'text-rose-500 line-through'
-                          : 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-[#009B63] dark:text-[#00E69A]'
                       }`}>
                         {item.StockStatus === 'Expired' ? 0 : item.Quantity.toLocaleString()}
                       </div>

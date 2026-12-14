@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Toaster } from 'sonner';
 import { LoginScreen } from './components/login-screen';
+import { EmedicsLoadingScreen } from './components/auth/EmedicsLoadingScreen';
 import { Sidebar } from './components/sidebar';
 import { TopBar } from './components/topbar';
 import { DashboardScreen } from './components/dashboard-screen';
@@ -17,6 +18,8 @@ import { AlertCircle } from 'lucide-react';
 
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [isBooting, setIsBooting] = useState(true);
+  const [bootMessage, setBootMessage] = useState('Initializing eMEDICS 3D Workspace...');
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [currentAction, setCurrentAction] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -38,6 +41,8 @@ export default function App() {
       else if (savedRole === 'inventory') setCurrentPage('inventory');
       else if (savedRole === 'barangay') setCurrentPage('barangay');
     }
+    const timer = setTimeout(() => setIsBooting(false), 1150);
+    return () => clearTimeout(timer);
   }, []);
 
   const handleLogin = (role: 'admin' | 'inventory' | 'pharmacy' | 'warehouse' | 'barangay', id: number) => {
@@ -118,6 +123,7 @@ export default function App() {
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen bg-background text-foreground">
+        <EmedicsLoadingScreen active={isBooting} message={bootMessage} />
         <LoginScreen onLogin={handleLogin} />
         <Toaster position="top-right" />
       </div>
@@ -127,6 +133,7 @@ export default function App() {
   if (userRole === 'barangay') {
     return (
       <div className="h-[100dvh] overflow-hidden bg-background flex flex-col">
+        <EmedicsLoadingScreen active={isBooting} message={bootMessage} />
         <BarangayScreen role={userRole} userId={userId} onLogout={handleLogout} />
         <Toaster position="top-right" />
       </div>
@@ -136,6 +143,7 @@ export default function App() {
   if (userRole === 'warehouse') {
     return (
       <div className="h-[100dvh] overflow-hidden bg-background flex flex-col">
+        <EmedicsLoadingScreen active={isBooting} message={bootMessage} />
         <WarehouseScreen onLogout={handleLogout} />
         <Toaster position="top-right" />
       </div>
@@ -146,6 +154,7 @@ export default function App() {
   if (userRole === 'pharmacy') {
     return (
       <div className="h-[100dvh] overflow-hidden bg-background flex flex-col">
+        <EmedicsLoadingScreen active={isBooting} message={bootMessage} />
         <PharmacyScreen userId={userId} onLogout={handleLogout} />
         <Toaster position="top-right" />
       </div>
@@ -154,6 +163,7 @@ export default function App() {
 
   return (
     <div className="flex h-[100dvh] bg-background text-foreground overflow-hidden relative font-sans">
+      <EmedicsLoadingScreen active={isBooting} message={bootMessage} />
       <Sidebar 
         userRole={userRole} 
         currentPage={currentPage} 

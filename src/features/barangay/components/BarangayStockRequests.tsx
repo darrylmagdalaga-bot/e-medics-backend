@@ -8,8 +8,11 @@ import {
   X,
   Trash2,
   Send,
+  Pill,
+  AlertTriangle,
 } from 'lucide-react';
 import { Card } from '../../../components/ui/card';
+import { BhwSelectDropdown } from './BhwSelectDropdown';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { toast } from 'sonner';
@@ -130,15 +133,33 @@ export function BarangayStockRequests({
     }
   };
 
+  const normStatus = (v?: string) => String(v || '').trim().toUpperCase().replace(/\s+/g, '_');
+
   const filteredRequests = requests.filter((r) => {
     const s = search.toLowerCase();
     const matchSearch =
       r.RequestNumber.toLowerCase().includes(s) || (r.Purpose || '').toLowerCase().includes(s);
-    const matchStatus =
-      statusFilter === 'ALL' ||
-      r.Status === statusFilter ||
-      (statusFilter === 'Submitted' && (r.Status as string) === 'Pending') ||
-      (statusFilter === 'Completed' && (r.Status as string) === 'Fulfilled');
+    const ns = normStatus(r.Status);
+    let matchStatus = true;
+    if (statusFilter !== 'ALL') {
+      if (statusFilter === 'Submitted') {
+        matchStatus = ['SUBMITTED', 'PENDING', 'UNDER_REVIEW'].includes(ns);
+      } else if (statusFilter === 'Awaiting Replenishment') {
+        matchStatus = ['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(ns);
+      } else if (statusFilter === 'Partially Approved') {
+        matchStatus = ns === 'PARTIALLY_APPROVED';
+      } else if (statusFilter === 'Approved') {
+        matchStatus = ['APPROVED', 'READY_FOR_FULFILLMENT', 'RESERVED'].includes(ns);
+      } else if (statusFilter === 'Partially Fulfilled') {
+        matchStatus = ['PARTIALLY_FULFILLED', 'PARTIALLY_RECEIVED'].includes(ns);
+      } else if (statusFilter === 'Completed') {
+        matchStatus = ['COMPLETED', 'FULFILLED', 'RECEIVED'].includes(ns);
+      } else if (statusFilter === 'Rejected') {
+        matchStatus = ['REJECTED', 'CANCELLED'].includes(ns);
+      } else {
+        matchStatus = ns === normStatus(statusFilter);
+      }
+    }
     return matchSearch && matchStatus;
   });
 
@@ -181,42 +202,58 @@ export function BarangayStockRequests({
   };
 
   const getStatusBadge = (st: string) => {
-    switch (st) {
-      case 'Completed':
-      case 'Fulfilled':
+    const ns = normStatus(st);
+    switch (ns) {
+      case 'COMPLETED':
+      case 'FULFILLED':
+      case 'RECEIVED':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-            {st === 'Fulfilled' ? 'Fulfilled' : 'Completed'}
+            {ns === 'FULFILLED' ? 'Fulfilled' : 'Completed'}
           </span>
         );
-      case 'Approved':
+      case 'APPROVED':
+      case 'READY_FOR_FULFILLMENT':
+      case 'RESERVED':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
             Approved
           </span>
         );
-      case 'Partially Fulfilled':
-      case 'Partially Approved':
-      case 'Partially Received':
+      case 'AWAITING_REPLENISHMENT':
+      case 'STOCK_UNAVAILABLE':
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
-            {st}
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30">
+            Awaiting Replenishment
           </span>
         );
-      case 'Under Review':
+      case 'PARTIALLY_APPROVED':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+            Partially Approved
+          </span>
+        );
+      case 'PARTIALLY_FULFILLED':
+      case 'PARTIALLY_RECEIVED':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+            {ns === 'PARTIALLY_RECEIVED' ? 'Partially Received' : 'Partially Fulfilled'}
+          </span>
+        );
+      case 'UNDER_REVIEW':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
             Under Review
           </span>
         );
-      case 'Rejected':
-      case 'Cancelled':
+      case 'REJECTED':
+      case 'CANCELLED':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
-            {st}
+            {ns === 'REJECTED' ? 'Rejected' : 'Cancelled'}
           </span>
         );
-      case 'Draft':
+      case 'DRAFT':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-muted-foreground border border-border">
             Draft
@@ -278,7 +315,7 @@ export function BarangayStockRequests({
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar pt-2 border-t border-border/60">
-          {['ALL', 'Submitted', 'Approved', 'Partially Fulfilled', 'Completed', 'Rejected'].map((st) => (
+          {['ALL', 'Submitted', 'Awaiting Replenishment', 'Partially Approved', 'Approved', 'Partially Fulfilled', 'Completed', 'Rejected'].map((st) => (
             <button
               key={st}
               type="button"
@@ -345,6 +382,17 @@ export function BarangayStockRequests({
 
                 {isExpanded && (
                   <div className="p-3 bg-secondary/40 border-t border-border space-y-2">
+                    {normStatus(req.Status) === 'REJECTED' && (req.RejectionReason || (req as any).RejectionReason) && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-700 dark:text-rose-300">
+                        <strong>Rejection Reason:</strong> {req.RejectionReason || (req as any).RejectionReason}
+                      </div>
+                    )}
+                    {['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(normStatus(req.Status)) && (
+                      <div className="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/25 text-xs text-orange-700 dark:text-orange-300">
+                        <strong>Awaiting Warehouse Replenishment:</strong>{' '}
+                        {req.ShortageNotes || (req as any).ShortageNotes || 'Warehouse currently has insufficient stock. Your request remains queued without cancellation.'}
+                      </div>
+                    )}
                     <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                       Requested Line Items
                     </div>
@@ -451,7 +499,18 @@ export function BarangayStockRequests({
                             {loadingItems[req.StockRequestID] ? (
                               <div className="py-3 text-xs text-muted-foreground">Loading requisition items...</div>
                             ) : (
-                              <div className="space-y-2">
+                              <div className="space-y-2.5">
+                                {normStatus(req.Status) === 'REJECTED' && (req.RejectionReason || (req as any).RejectionReason) && (
+                                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-700 dark:text-rose-300">
+                                    <strong>Rejection Reason:</strong> {req.RejectionReason || (req as any).RejectionReason}
+                                  </div>
+                                )}
+                                {['AWAITING_REPLENISHMENT', 'STOCK_UNAVAILABLE'].includes(normStatus(req.Status)) && (
+                                  <div className="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/25 text-xs text-orange-700 dark:text-orange-300">
+                                    <strong>Awaiting Warehouse Replenishment:</strong>{' '}
+                                    {req.ShortageNotes || (req as any).ShortageNotes || 'Warehouse currently has insufficient stock. Your request remains queued without cancellation.'}
+                                  </div>
+                                )}
                                 <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                   Requested Line Items ({expandedItems[req.StockRequestID]?.length || 0})
                                 </div>
@@ -463,7 +522,8 @@ export function BarangayStockRequests({
                                         <th className="p-2.5">Form / Dosage</th>
                                         <th className="p-2.5 text-right">Requested</th>
                                         <th className="p-2.5 text-right">Approved</th>
-                                        <th className="p-2.5 text-right pr-4">Released</th>
+                                        <th className="p-2.5 text-right">Released</th>
+                                        <th className="p-2.5 text-right pr-4">Unfulfilled</th>
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-border/50">
@@ -484,8 +544,11 @@ export function BarangayStockRequests({
                                           <td className="p-2.5 text-right text-emerald-600 dark:text-emerald-400 font-semibold">
                                             {line.QuantityApproved || 0}
                                           </td>
-                                          <td className="p-2.5 text-right pr-4 text-primary font-bold">
+                                          <td className="p-2.5 text-right text-primary font-bold">
                                             {line.QuantityReleased || 0}
+                                          </td>
+                                          <td className="p-2.5 text-right pr-4 text-amber-600 dark:text-amber-400 font-semibold">
+                                            {(line.QuantityUnfulfilled ?? (line as any).QuantityUnfulfilled) ?? Math.max(0, Number(line.QuantityRequested || 0) - Number(line.QuantityReleased || 0))}
                                           </td>
                                         </tr>
                                       ))}
@@ -549,15 +612,16 @@ export function BarangayStockRequests({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div>
                     <label className="block text-xs font-bold text-foreground mb-1.5">Priority Level</label>
-                    <select
+                    <BhwSelectDropdown
                       value={priority}
-                      onChange={(e: any) => setPriority(e.target.value)}
-                      className="w-full h-11 sm:h-10 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                    >
-                      <option value="Routine">Routine Restock</option>
-                      <option value="Urgent">Urgent Requisition</option>
-                      <option value="Emergency">Emergency Outbreak / Need</option>
-                    </select>
+                      onChange={(val) => setPriority(val as 'Routine' | 'Urgent' | 'Emergency')}
+                      icon={AlertTriangle}
+                      options={[
+                        { value: 'Routine', label: 'Routine Restock', subtitle: 'Standard scheduled station replenishment', badge: 'Routine', badgeTone: 'purple' },
+                        { value: 'Urgent', label: 'Urgent Requisition', subtitle: 'Low stock — expedited warehouse review', badge: 'Urgent', badgeTone: 'amber' },
+                        { value: 'Emergency', label: 'Emergency Outbreak / Need', subtitle: 'Critical outbreak or immediate public health need', badge: 'Critical', badgeTone: 'rose' },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -597,17 +661,6 @@ export function BarangayStockRequests({
                   </Button>
                 </div>
 
-                {/* Quick catalog filter for large medicine lists */}
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={medSearch}
-                    onChange={(e) => setMedSearch(e.target.value)}
-                    placeholder="Filter medicine catalog options..."
-                    className="pl-8 h-9 text-xs rounded-xl bg-secondary/40 border-border"
-                  />
-                </div>
-
                 <div className="space-y-2.5">
                   {requestItems.map((item, idx) => (
                     <div
@@ -619,26 +672,30 @@ export function BarangayStockRequests({
                           <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block sm:hidden">
                             Medicine #{idx + 1}
                           </label>
-                          <select
-                            required
-                            value={item.medicineId}
-                            onChange={(e) => handleItemChange(idx, 'medicineId', Number(e.target.value))}
-                            className="w-full h-11 sm:h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                          >
-                            <option value={0}>Select Medicine from Catalog...</option>
-                            {medicines
-                              .filter(
-                                (m: any) =>
-                                  m.MedicineID === item.medicineId ||
-                                  filteredCatalog.some((fm: any) => fm.MedicineID === m.MedicineID)
-                              )
-                              .map((m: any) => (
-                                <option key={m.MedicineID} value={m.MedicineID}>
-                                  {m.ProductName} {m.GenericName ? `(${m.GenericName})` : ''} -{' '}
-                                  {m.Form || ''} {m.Dosage || ''}
-                                </option>
-                              ))}
-                          </select>
+                          <BhwSelectDropdown
+                            value={item.medicineId ? String(item.medicineId) : ''}
+                            onChange={(val) => handleItemChange(idx, 'medicineId', Number(val) || 0)}
+                            searchable
+                            icon={Pill}
+                            placeholder="Search or select medicine from catalog..."
+                            searchPlaceholder="Search by medicine name, generic, or form..."
+                            emptyText="No medicines match your search."
+                            options={medicines.map((m: any) => {
+                              const prod = String(m.ProductName || '').trim();
+                              const gen = String(m.GenericName || '').trim();
+                              const formDose = [m.Form, m.Dosage].filter(Boolean).join(' ').trim();
+                              const subtitleParts: string[] = [];
+                              if (gen && gen.toLowerCase() !== prod.toLowerCase()) subtitleParts.push(gen);
+                              if (formDose) subtitleParts.push(formDose);
+                              return {
+                                value: String(m.MedicineID),
+                                label: prod,
+                                subtitle: subtitleParts.join(' • ') || undefined,
+                                badge: m.UnitName || m.Form || undefined,
+                                badgeTone: 'purple' as const,
+                              };
+                            })}
+                          />
                         </div>
 
                         <div className="w-full sm:w-36 flex items-center justify-between sm:justify-start gap-2">

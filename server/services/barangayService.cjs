@@ -77,15 +77,15 @@ class BarangayService {
         await transaction.begin();
 
         try {
-            // Generate unique request number
+            // Generate unique request number (race-safe under concurrent submissions)
             const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
             const countReq = new sql.Request(transaction);
             const countRes = await countReq.query(`
-                SELECT COUNT(*) as count 
-                FROM Warehouse_StockRequests 
-                WHERE RequestNumber LIKE 'SR-BGY-${datePrefix}%'
+                SELECT ISNULL(MAX(TRY_CAST(RIGHT(RequestNumber, 4) AS INT)), 0) AS maxSeq
+                FROM Warehouse_StockRequests WITH (UPDLOCK, HOLDLOCK)
+                WHERE RequestNumber LIKE 'SR-BGY-${datePrefix}-%'
             `);
-            const seq = countRes.recordset[0].count + 1;
+            const seq = (countRes.recordset[0]?.maxSeq || 0) + 1;
             const requestNumber = `SR-BGY-${datePrefix}-${String(seq).padStart(4, '0')}`;
 
             // Insert Request Header
@@ -111,8 +111,27 @@ class BarangayService {
 
             const stockRequestId = headerRes.recordset[0].StockRequestID;
 
-            // Insert Line Items
+            // Insert Line Items (Enforce active medicine status server-side)
             for (const item of items) {
+                const medCheckReq = new sql.Request(transaction);
+                medCheckReq.input('MedicineID', sql.Int, item.medicineId);
+                const medRes = await medCheckReq.query(`
+                    SELECT MedicineID, ProductName, Status, ISNULL(IsActive, 1) AS IsActive
+                    FROM Warehouse_Medicines
+                    WHERE MedicineID = @MedicineID AND IsDeleted = 0
+                `);
+                if (medRes.recordset.length === 0) {
+                    const err = new Error(`Medicine ID ${item.medicineId} does not exist.`);
+                    err.statusCode = 404;
+                    throw err;
+                }
+                const med = medRes.recordset[0];
+                if (!Boolean(med.IsActive) || String(med.Status || '').toLowerCase().trim() !== 'active') {
+                    const err = new Error(`Medicine '${med.ProductName}' is Inactive and is excluded from new BHW stock requests.`);
+                    err.statusCode = 400;
+                    throw err;
+                }
+
                 const itemReq = new sql.Request(transaction);
                 itemReq.input('StockRequestID', sql.BigInt, stockRequestId);
                 itemReq.input('MedicineID', sql.Int, item.medicineId);
@@ -122,14 +141,36 @@ class BarangayService {
                 await itemReq.query(`
                     INSERT INTO Warehouse_StockRequestItems (
                         StockRequestID, MedicineID, QuantityRequested, QuantityApproved, QuantityReleased,
-                        CreatedBy, CreatedDate, IsDeleted
+                        QuantityUnfulfilled, CreatedBy, CreatedDate, IsDeleted
                     )
                     VALUES (
-                        @StockRequestID, @MedicineID, @QuantityRequested, @QuantityRequested, 0,
-                        @CreatedBy, SYSUTCDATETIME(), 0
+                        @StockRequestID, @MedicineID, @QuantityRequested, 0, 0,
+                        0, @CreatedBy, SYSUTCDATETIME(), 0
                     )
                 `);
             }
+
+            await new sql.Request(transaction)
+                .input('srId', sql.BigInt, stockRequestId)
+                .input('actorId', sql.Int, userId)
+                .input('actorRole', sql.NVarChar, scope.role || 'BHW')
+                .input('notes', sql.NVarChar, `Submitted by ${scope.fullName} (${targetBarangay}) for ${purpose}`)
+                .input('meta', sql.NVarChar, JSON.stringify({
+                    priority,
+                    locationId: targetLocationId,
+                    barangay: targetBarangay,
+                    itemCount: items.length,
+                    totalRequested: items.reduce((sum, i) => sum + Number(i.quantity || 0), 0)
+                }))
+                .query(`
+                    INSERT INTO Warehouse_StockRequestAudit (
+                        StockRequestID, Action, PreviousStatus, NewStatus,
+                        ActorUserID, ActorRole, Notes, MetadataJson, CreatedDate
+                    ) VALUES (
+                        @srId, 'CREATED', NULL, 'SUBMITTED',
+                        @actorId, @actorRole, @notes, @meta, SYSUTCDATETIME()
+                    )
+                `);
 
             await transaction.commit();
 
@@ -169,9 +210,18 @@ class BarangayService {
                 sr.Priority,
                 sr.Purpose,
                 sr.Status,
+                sr.RejectionReason,
+                sr.ShortageNotes,
+                sr.AdminRemarks,
+                sr.ApprovedDate,
+                sr.RejectedDate,
                 sr.CreatedDate,
                 (SELECT COUNT(*) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalItems,
-                (SELECT SUM(QuantityRequested) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalUnits
+                (SELECT ISNULL(SUM(QuantityRequested), 0) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalUnits,
+                (SELECT ISNULL(SUM(QuantityRequested), 0) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalQuantityRequested,
+                (SELECT ISNULL(SUM(QuantityApproved), 0) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalQuantityApproved,
+                (SELECT ISNULL(SUM(QuantityReleased), 0) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalQuantityReleased,
+                (SELECT ISNULL(SUM(QuantityUnfulfilled), 0) FROM Warehouse_StockRequestItems sri WHERE sri.StockRequestID = sr.StockRequestID AND sri.IsDeleted = 0) AS TotalQuantityUnfulfilled
             FROM Warehouse_StockRequests sr
             LEFT JOIN Warehouse_Locations loc ON sr.RequestingLocationID = loc.LocationID
             LEFT JOIN Users u ON sr.RequestedByUserID = u.UserID
@@ -249,6 +299,7 @@ class BarangayService {
                 sri.QuantityRequested,
                 sri.QuantityApproved,
                 sri.QuantityReleased,
+                sri.QuantityUnfulfilled,
                 m.ProductName,
                 m.GenericName,
                 m.Dosage,
@@ -646,9 +697,37 @@ class BarangayService {
                 WHERE DistributionID = @distId
             `);
 
-            // 6. Synchronize linked Warehouse_StockRequests status
+            // 6. Synchronize linked Warehouse_StockRequests status without erasing unfulfilled demand
             if (dist.ReferenceStockRequestID) {
-                const srStatus = (hasDiscrepancy && totalAcceptedUnits < totalIssuedUnits) ? 'Partially Fulfilled' : 'Fulfilled';
+                const checkRemReq = new sql.Request(transaction);
+                checkRemReq.input('srId', sql.BigInt, dist.ReferenceStockRequestID);
+                checkRemReq.input('curDistId', sql.BigInt, distributionId);
+                const remRes = await checkRemReq.query(`
+                    SELECT
+                        ISNULL((
+                            SELECT SUM(
+                                CASE WHEN QuantityRequested > ISNULL(QuantityReleased, 0)
+                                     THEN QuantityRequested - ISNULL(QuantityReleased, 0)
+                                     ELSE 0 END
+                            )
+                            FROM Warehouse_StockRequestItems
+                            WHERE StockRequestID = @srId AND IsDeleted = 0
+                        ), 0) AS remainingUnfulfilled,
+                        ISNULL((
+                            SELECT COUNT(*)
+                            FROM Warehouse_Distributions
+                            WHERE ReferenceStockRequestID = @srId
+                              AND DistributionID <> @curDistId
+                              AND Status = 'Issued'
+                              AND IsDeleted = 0
+                        ), 0) AS pendingSiblingDistributions
+                `);
+                const remInfo = remRes.recordset[0] || {};
+                const remainingUnfulfilled = Number(remInfo.remainingUnfulfilled || 0);
+                const pendingSiblings = Number(remInfo.pendingSiblingDistributions || 0);
+                const srStatus = (remainingUnfulfilled > 0 || pendingSiblings > 0 || (hasDiscrepancy && totalAcceptedUnits < totalIssuedUnits))
+                    ? 'PARTIALLY_FULFILLED'
+                    : 'FULFILLED';
                 const updateSrReq = new sql.Request(transaction);
                 updateSrReq.input('srId', sql.BigInt, dist.ReferenceStockRequestID);
                 updateSrReq.input('srStatus', sql.NVarChar, srStatus);

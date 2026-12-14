@@ -7,6 +7,7 @@ import { EntityConfig } from '../../../../components/framework/types';
 import { Column } from '../../../../components/tables/EnterpriseTable';
 import { Section } from '../../../../components/layout/Section';
 import { Button } from '../../../../components/ui/button';
+import { SelectBox } from '../../../../components/forms/SelectBox';
 import { API_URL } from '../../../../app/api-config';
 
 const InventorySchema = z.object({
@@ -21,7 +22,7 @@ const InventorySchema = z.object({
 type InventoryData = z.infer<typeof InventorySchema>;
 
 const ExpiryBadge = ({ status }: { status: string }) => {
-  let color = 'bg-gray-100 text-gray-800 border-gray-200 dark:bg-gray-800 dark:text-gray-300';
+  let color = 'bg-secondary text-muted-foreground border-border';
   if (status === 'Healthy') color = 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400';
   else if (status === 'Expired') color = 'bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-400';
   else if (status?.includes('7 Days')) color = 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400';
@@ -120,75 +121,83 @@ export function InventoryInquiry() {
 
   const { data: categories = [] } = useQuery({
     queryKey: ['warehouse-categories'],
-    queryFn: () => fetch(`${API_URL}/api/warehouse/categories`).then(res => res.json()).catch(() => [])
+    queryFn: () => fetch(`${API_URL}/api/warehouse/medicine-categories`).then(res => res.json()).catch(() => [])
   });
 
   const filterBar = (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl border border-border/60 bg-card/60">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 rounded-xl border border-border/60 bg-card/60">
       <div>
         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
           Category
         </label>
-        <select
+        <SelectBox
           value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="w-full h-10 px-2.5 rounded-lg border border-border bg-background text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-        >
-          <option value="ALL">All Categories</option>
-          {Array.isArray(categories) && categories.map((cat: any) => (
-            <option key={cat.id || cat.categoryName} value={cat.categoryName}>
-              {cat.categoryName}
-            </option>
-          ))}
-        </select>
+          onValueChange={setCategoryFilter}
+          triggerClassName="rounded-lg text-xs sm:text-sm"
+          options={[
+            { value: 'ALL', label: 'All Categories' },
+            ...(Array.isArray(categories)
+              ? categories.map((cat: any) => ({
+                  value: String(cat.name || cat.categoryName),
+                  label: String(cat.name || cat.categoryName),
+                }))
+              : []),
+          ]}
+        />
       </div>
 
       <div>
         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
           Stock Status
         </label>
-        <select
+        <SelectBox
           value={stockFilter}
-          onChange={(e) => setStockFilter(e.target.value)}
-          className="w-full h-10 px-2.5 rounded-lg border border-border bg-background text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-        >
-          <option value="ALL">All Stock Levels</option>
-          <option value="NORMAL">Adequate (&gt;100)</option>
-          <option value="LOW">Low Stock (1–100)</option>
-          <option value="OUT">Out of Stock (0)</option>
-        </select>
+          onValueChange={setStockFilter}
+          searchable={false}
+          triggerClassName="rounded-lg text-xs sm:text-sm"
+          options={[
+            { value: 'ALL', label: 'All Stock Levels' },
+            { value: 'NORMAL', label: 'Adequate (>100)' },
+            { value: 'LOW', label: 'Low Stock (1–100)' },
+            { value: 'OUT', label: 'Out of Stock (0)' },
+          ]}
+        />
       </div>
 
       <div>
         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
           Expiry Status
         </label>
-        <select
+        <SelectBox
           value={expiryFilter}
-          onChange={(e) => setExpiryFilter(e.target.value)}
-          className="w-full h-10 px-2.5 rounded-lg border border-border bg-background text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-        >
-          <option value="ALL">All Batches</option>
-          <option value="HEALTHY">Healthy</option>
-          <option value="NEAR_EXPIRY">Near Expiry (&lt;30d)</option>
-          <option value="EXPIRED">Expired</option>
-        </select>
+          onValueChange={setExpiryFilter}
+          searchable={false}
+          triggerClassName="rounded-lg text-xs sm:text-sm"
+          options={[
+            { value: 'ALL', label: 'All Batches' },
+            { value: 'HEALTHY', label: 'Healthy' },
+            { value: 'NEAR_EXPIRY', label: 'Near Expiry (<30d)' },
+            { value: 'EXPIRED', label: 'Expired' },
+          ]}
+        />
       </div>
 
       <div>
         <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
           Sort Order
         </label>
-        <select
+        <SelectBox
           value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
-          className="w-full h-10 px-2.5 rounded-lg border border-border bg-background text-xs sm:text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-        >
-          <option value="FEFO">FEFO (Earliest Expiry)</option>
-          <option value="NAME_ASC">Medicine Name (A–Z)</option>
-          <option value="QTY_DESC">Available Qty (High–Low)</option>
-          <option value="QTY_ASC">Available Qty (Low–High)</option>
-        </select>
+          onValueChange={setSortBy}
+          searchable={false}
+          triggerClassName="rounded-lg text-xs sm:text-sm"
+          options={[
+            { value: 'FEFO', label: 'FEFO (Earliest Expiry)' },
+            { value: 'NAME_ASC', label: 'Medicine Name (A–Z)' },
+            { value: 'QTY_DESC', label: 'Available Qty (High–Low)' },
+            { value: 'QTY_ASC', label: 'Available Qty (Low–High)' },
+          ]}
+        />
       </div>
     </div>
   );
@@ -365,8 +374,13 @@ export function InventoryInquiry() {
                 <p className="font-extrabold text-primary text-lg">{Number(entity.quantityAvailable || 0).toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Unit Cost</p>
+                <p className="text-xs text-muted-foreground">Batch Acquisition Cost</p>
                 <p className="font-medium text-foreground">₱{Number(entity.unitCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                {entity.priceSource && (
+                  <span className="inline-block text-[10px] font-semibold text-muted-foreground">
+                    Source: {entity.priceSource === 'APPROVED_PROCUREMENT' ? 'Approved Procurement' : entity.priceSource === 'MANUAL_OVERRIDE' ? 'Manual Override' : 'Legacy'}
+                  </span>
+                )}
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Supplier</p>

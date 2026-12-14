@@ -57,15 +57,39 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       
       // Allow branded loader to display smoothly
       const elapsedTime = Date.now() - startTime;
-      const minDisplay = 700;
+      const minDisplay = 1250;
       if (elapsedTime < minDisplay) {
         await new Promise((r) => setTimeout(r, minDisplay - elapsedTime));
       }
 
       if (data.success) {
+        if (data.userId) {
+          sessionStorage.setItem('pharma_userId', String(data.userId));
+          localStorage.setItem('pharma_userId', String(data.userId));
+        }
+        if (data.role) {
+          sessionStorage.setItem('pharma_role', data.role);
+          localStorage.setItem('pharma_role', data.role);
+        }
+        if (data.username) {
+          sessionStorage.setItem('pharma_userName', data.username);
+          localStorage.setItem('pharma_userName', data.username);
+        }
+        if (data.fullName) {
+          sessionStorage.setItem('pharma_fullName', data.fullName);
+          localStorage.setItem('pharma_fullName', data.fullName);
+        }
+        if (data.email) {
+          localStorage.setItem('pharma_userEmail', data.email);
+        }
+        if (data.contactNumber) {
+          localStorage.setItem('pharma_contactNumber', data.contactNumber);
+        }
+        if (data.profilePhotoUrl) {
+          localStorage.setItem('pharma_profilePhotoUrl', data.profilePhotoUrl);
+        }
         if (data.barangay) localStorage.setItem('pharma_barangay', data.barangay);
         if (data.locationId) localStorage.setItem('pharma_locationId', String(data.locationId));
-        if (data.fullName) localStorage.setItem('pharma_fullName', data.fullName);
         
         setTimeout(() => {
           onLogin(data.role, data.userId, data);
